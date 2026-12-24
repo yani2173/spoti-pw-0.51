@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
 #import "../performance/SGLightRendering.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@ static void check(BOOL condition, const char *message) {
 @property(nonatomic) BOOL visible, accessAllowed;
 @property(nonatomic) NSInteger updates, invalidations;
 @property(nonatomic, strong) id frame;
+@property(nonatomic, copy) NSArray *barSurfaces;
 @property(nonatomic, copy) void (^updated)(void);
 - (void)updateLink;
 @end
@@ -40,15 +42,16 @@ static void check(BOOL condition, const char *message) {
 @property(nonatomic, strong) id payload;
 @property(nonatomic) BOOL value, animated;
 @property(nonatomic) float dim;
+@property(nonatomic) double duration;
 - (void)setArtwork:(id)art animated:(BOOL)animated;
-- (void)setColor:(id)color animated:(BOOL)animated;
+- (void)setColor:(id)color duration:(double)duration;
 - (void)show:(BOOL)shown animated:(BOOL)animated;
 - (void)setLyricsUp:(BOOL)up animated:(BOOL)animated;
 - (void)dimFrom:(float)dim animated:(BOOL)animated;
 @end
 @implementation TestDecorations
 - (void)setArtwork:(id)art animated:(BOOL)animated { self.payload = art; self.animated = animated; }
-- (void)setColor:(id)color animated:(BOOL)animated { self.payload = color; self.animated = animated; }
+- (void)setColor:(id)color duration:(double)duration { self.payload = color; self.duration = duration; }
 - (void)show:(BOOL)shown animated:(BOOL)animated { self.value = shown; self.animated = animated; }
 - (void)setLyricsUp:(BOOL)up animated:(BOOL)animated { self.value = up; self.animated = animated; }
 - (void)dimFrom:(float)dim animated:(BOOL)animated { self.dim = dim; self.animated = animated; }
@@ -80,8 +83,27 @@ static void check(BOOL condition, const char *message) {
     if (self.shownChanged) self.shownChanged();
 }
 @end
+// Model a cover file: a square one moves into Spotify's artwork card when it is ready.
+@interface TestPlayerClip : NSObject
+@property(nonatomic) BOOL card, inCard;
+@property(nonatomic, strong) CALayer *layer;
+@end
+@implementation TestPlayerClip
+- (instancetype)init {
+    if ((self = [super init])) _layer = [CALayer layer];
+    return self;
+}
+@end
+@interface SGRPlayerClip : TestPlayerClip
+@end
+@implementation SGRPlayerClip
+@end
 @interface SGRPlayerAnimatedView : TestArtworkHost
 @property(nonatomic, strong) id clip;
+@property(nonatomic, copy) NSArray *leavingClips;
+@property(nonatomic) NSInteger cardFades;
+- (NSArray *)clips;
+- (void)fadeInCard:(id)clip generation:(uint64_t)revision;
 @property(nonatomic) uint64_t generation;
 @property(nonatomic) NSInteger leaving, drops, accepted, crossfades;
 - (void)clear:(BOOL)animated;
@@ -95,10 +117,22 @@ static void check(BOOL condition, const char *message) {
     if (self.shown) [self show:NO animated:animated];
     else [self dropLeaving];
 }
-- (void)dropLeaving { self.drops++; self.leaving = 0; }
+- (void)dropLeaving { self.drops++; self.leaving = 0; self.leavingClips = nil; }
+- (NSArray *)clips { return self.clip ? [(self.leavingClips ?: @[]) arrayByAddingObject:self.clip] : self.leavingClips; }
+- (void)fadeInCard:(SGRPlayerClip *)clip generation:(uint64_t)revision {
+    (void)revision;
+    self.cardFades++;
+    clip.inCard = YES;
+    clip.layer.opacity = 1;
+    if (self.shown) [self show:NO animated:YES];
+}
 - (void)fadeIn:(id)clip generation:(uint64_t)revision {
     if (self.clip != clip || self.generation != revision) return;
     self.accepted++;
+    if ([clip isKindOfClass:SGRPlayerClip.class] && ((SGRPlayerClip *)clip).card) {
+        [self fadeInCard:clip generation:revision];
+        return;
+    }
     [self show:YES animated:YES];
     if (self.leaving) self.crossfades++;
 }
@@ -140,6 +174,20 @@ int main(int argc, const char **argv) {
                 check(v.value, "unsupported visibility ABI leaves show requests unchanged");
             }
             puts("PASS: unsupported artwork visibility ABI");
+            return 0;
+        }
+        if ([mode isEqual:@"unsupported-card"]) {
+            Method method = class_getInstanceMethod(SGRPlayerClip.class, @selector(inCard));
+            check(class_addMethod(SGRPlayerClip.class, @selector(inCard), method_getImplementation(method), "d16@0:8"),
+                  "test installs an incompatible card signature");
+            SGInstallLightRendering(YES, NO, NO);
+            SGRPlayerAnimatedView *cover = [SGRPlayerAnimatedView new];
+            SGRPlayerClip *clip = [SGRPlayerClip new];
+            clip.card = YES;
+            cover.clip = clip;
+            [cover fadeIn:clip generation:cover.generation];
+            check(cover.cardFades == 1 && clip.layer.opacity == 1, "an unsupported card ABI keeps the core's own card covers");
+            puts("PASS: unsupported card ABI");
             return 0;
         }
         if ([mode isEqual:@"seeded"]) {
@@ -225,8 +273,8 @@ int main(int argc, const char **argv) {
         warp.pendingAnimated = YES;
         [warp takePending];
         check(!warp.consumedAnimated && warp.consumes == 1, "late pending artwork cannot re-enable fades");
-        [cover setColor:@"blue" animated:YES];
-        check(!cover.animated && [cover.payload isEqual:@"blue"], "color updates keep their content without animation");
+        [cover setColor:@"blue" duration:0.4];
+        check(cover.duration == 0 && [cover.payload isEqual:@"blue"], "color updates keep their content without animation");
         [cover show:YES animated:YES];
         check(!cover.shown && cover.nativeCoverVisible && !cover.animated, "Light mode reveals static cover instead of a frozen frame");
         [cover setLyricsUp:YES animated:YES];
@@ -292,6 +340,81 @@ int main(int argc, const char **argv) {
         SGApplyLightRendering(NO, YES, NO);
         check(cover.shown, "app inactivity alone does not replace the requested presentation");
         SGApplyLightRendering(NO, NO, NO);
+        [cover setColor:@"red" duration:0.4];
+        check(cover.duration == 0.4 && [cover.payload isEqual:@"red"], "normal mode keeps the requested color fade");
+
+        // Covers inside Spotify's artwork card.
+        SGRPlayerAnimatedView *card = [SGRPlayerAnimatedView new];
+        SGRPlayerClip *(^square)(void) = ^{ SGRPlayerClip *clip = [SGRPlayerClip new]; clip.card = YES; return clip; };
+        SGRPlayerClip *first = square(), *second = square(), *third = square();
+        card.clip = first;
+        card.leaving = 1;
+        [card fadeIn:first generation:card.generation];
+        check(card.cardFades == 1 && first.inCard && card.leaving == 1 && card.drops == 0,
+              "a card cover keeps the core's own crossfade and cleanup");
+        SGApplyLightRendering(NO, NO, YES);
+        check(first.layer.opacity == 1, "scrolling and transitions leave the card cover visible");
+        SGApplyLightRendering(YES, NO, NO);
+        check(first.layer.opacity == 0, "Light mode uncovers the still artwork under a card cover");
+        SGApplyLightRendering(NO, NO, NO);
+        check(first.layer.opacity == 1 && card.cardFades == 1, "normal mode shows the same card cover again");
+        SGApplyLightRendering(YES, NO, NO);
+        card.leavingClips = @[first];
+        card.clip = second;
+        card.generation++;
+        [card fadeIn:second generation:card.generation];
+        check(!second.inCard && card.cardFades == 1 && card.leavingClips == nil,
+              "a card cover ready in Light mode waits, and the previous one is retired");
+        [card fadeIn:first generation:card.generation - 1];
+        SGApplyLightRendering(NO, NO, NO);
+        check(second.inCard && second.layer.opacity == 1 && card.cardFades == 2 && first.layer.opacity == 0,
+              "leaving Light mode shows only the current song's card cover");
+        SGApplyLightRendering(YES, NO, NO);
+        card.clip = third;
+        card.generation++;
+        [card fadeIn:third generation:card.generation];
+        [card clear:NO];
+        SGApplyLightRendering(NO, NO, NO);
+        check(!third.inCard && card.cardFades == 2, "a card cover cleared in Light mode does not come back");
+        card.clip = first;
+        card.leavingClips = @[second];
+        SGApplyLightRendering(YES, NO, NO);
+        check(first.layer.opacity == 0 && second.layer.opacity == 0, "covers still leaving the card are hidden too");
+        SGApplyLightRendering(NO, NO, NO);
+        check(first.layer.opacity == 1 && second.layer.opacity == 0, "only the current card cover returns");
+        // A full-height cover follows a card cover: its saved request must not outlive the card one.
+        SGRPlayerClip *tall = [SGRPlayerClip new];
+        card.clip = tall;
+        card.generation++;
+        [card fadeIn:tall generation:card.generation];
+        check(card.shown, "a full-height cover shows in the player's own view");
+        SGApplyLightRendering(YES, NO, NO);
+        card.clip = second = square();
+        card.generation++;
+        [card fadeIn:second generation:card.generation];
+        SGApplyLightRendering(NO, NO, NO);
+        check(!card.shown && second.inCard, "a card cover replaces the saved request to show a full-height one");
+
+        SGVisualizerView *bar = view(NO);
+        bar.barSurfaces = @[@"mini player"];
+        bar.running = YES;
+        SGApplyLightRendering(NO, NO, YES);
+        check(bar.listening && !active.listening, "the tab bar shader keeps running while the player's one is suspended");
+        SGApplyLightRendering(YES, NO, YES);
+        check(!bar.listening, "Light mode stops the tab bar shader");
+        SGApplyLightRendering(NO, YES, NO);
+        check(!bar.listening, "an inactive app stops the tab bar shader");
+        SGApplyLightRendering(NO, NO, NO);
+        check(bar.listening && active.listening, "all shaders resume");
+
+        __weak SGRPlayerAnimatedView *releasedCard;
+        @autoreleasepool {
+            SGRPlayerAnimatedView *temporary = [SGRPlayerAnimatedView new];
+            temporary.clip = square();
+            [temporary fadeIn:temporary.clip generation:0];
+            releasedCard = temporary;
+        }
+        check(releasedCard == nil, "the card registry never retains a player view");
         __weak TestArtworkHost *releasedHost;
         @autoreleasepool {
             SGRPlayerAnimatedView *temporary = [SGRPlayerAnimatedView new];

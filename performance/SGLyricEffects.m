@@ -3,7 +3,7 @@
 #import "SGPerfABI.h"
 #include <math.h>
 
-// Sung-word effects for the verified 0.51.0 karaoke word view (see README.md).
+// Sung-word effects for the verified 1.2.0 karaoke word view (see README.md).
 // SGRKaraokeSweep.showTime: sends glowAt: with the song clock to every word of a shown line on
 // each lyrics tick. This file only decides *when* a themed word is painted, emitting or restored;
 // it needs no timer, display link or view traversal of its own. Drawing is behind SGLyricEffectPainter.
@@ -33,7 +33,7 @@ static char sg_stateKey;
 static SGLyricEffectState *sg_plain;
 static NSHashTable *sg_active;
 static BOOL sg_enabled, sg_wanted, sg_lightMode, sg_installed;
-// Shown in Mod Settings: tells an unsupported app, a disabled policy and "no matching words" apart.
+// Shown in Chroma Settings: tells an unsupported app, a disabled policy and "no matching words" apart.
 static NSUInteger sg_seen, sg_matched, sg_painted;
 
 static NSString *status(void) {

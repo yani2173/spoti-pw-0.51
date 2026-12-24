@@ -10,7 +10,7 @@ static void check(BOOL condition, const char *message) {
 }
 @interface SGTestTimingModel : NSObject {
     SGTimeSpan *_spans;
-    NSArray *_kept;
+    NSArray *_lines;
     SGTimeBreak *_breaks;
     NSUInteger _breakCount;
 }
@@ -31,11 +31,11 @@ static void check(BOOL condition, const char *message) {
 - (void)timeLines {
     self.builds++;
     // Deliberately reuse the same memory and row count on subsequent tracks.
-    _kept = self.nextRows;
+    _lines = self.nextRows;
     _breakCount = 0;
-    for (NSUInteger i = 0; i < _kept.count; i++) {
-        _spans[i].start = [_kept[i][0] longLongValue];
-        _spans[i].end = [_kept[i][1] longLongValue];
+    for (NSUInteger i = 0; i < _lines.count; i++) {
+        _spans[i].start = [_lines[i][0] longLongValue];
+        _spans[i].end = [_lines[i][1] longLongValue];
     }
 }
 - (NSUInteger)sungAt:(double)time into:(int64_t *)active focus:(int64_t *)focus openBreak:(int64_t *)opened {

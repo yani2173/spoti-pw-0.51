@@ -25,7 +25,31 @@ with zipfile.ZipFile(ipa) as z:
 with open(os.path.join(ours, "extract.actionsdata")) as f:
     added = json.load(f)
 
-merged = added if theirs is None else {**theirs, "actions": {**theirs["actions"], **added["actions"]}}
+
+def merge(theirs, ours):
+    """The official patcher's rules: ours win by name, and lists without names only gain what is new."""
+    def of(kind, source, section):
+        value = source.get(section)
+        return value if isinstance(value, kind) else kind()
+    result = dict(theirs)
+    for section in ("actions", "entities", "queries"):
+        if section in theirs or section in ours:
+            result[section] = {**of(dict, theirs, section), **of(dict, ours, section)}
+    for section, key in (("enums", "identifier"), ("autoShortcuts", "actionIdentifier")):
+        if section in theirs or section in ours:
+            mine = of(list, ours, section)
+            names = {entry[key] for entry in mine}
+            result[section] = [entry for entry in of(list, theirs, section) if entry.get(key) not in names] + mine
+    for section in ("negativePhrases", "assistantEntities", "assistantIntents", "assistantIntentNegativePhrases"):
+        if section in theirs or section in ours:
+            kept = of(list, theirs, section)
+            result[section] = kept + [entry for entry in of(list, ours, section) if entry not in kept]
+    if ours.get("autoShortcutProviderMangledName"):
+        result["autoShortcutProviderMangledName"] = ours["autoShortcutProviderMangledName"]
+    return result
+
+
+merged = added if theirs is None else merge(theirs, added)
 
 with tempfile.TemporaryDirectory() as tmp:
     os.makedirs(os.path.join(tmp, os.path.dirname(member)))

@@ -8,7 +8,7 @@
 #import <UIKit/UIKit.h>
 #endif
 
-// Runtime interfaces verified in the official 0.51.0 binary. No older App/ source is linked.
+// Runtime interfaces verified in the official 1.2.0 binary. No older App/ source is linked.
 @protocol SGPerfSettingsRow <NSObject>
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *subtitle;
@@ -27,17 +27,16 @@
 @end
 
 @protocol SGPerfSettingsPage <NSObject>
-@property (nonatomic, readonly) NSString *title;
 - (void)adopt:(NSArray *)sections;
 @end
 
-static Class sg_rowClass, sg_sectionClass;
+static Class sg_rootClass, sg_rowClass, sg_sectionClass;
 static void (*sg_adopt)(id, SEL, NSArray *);
 static char sg_creditKey;
 
 static void adoptSections(id<SGPerfSettingsPage> page, SEL cmd, NSArray *sections) {
-    // The real root builder uses title "Chroma". Its rebuild path calls adopt: too.
-    if (!NSThread.isMainThread || ![page.title isEqualToString:@"Chroma"] ||
+    // The root page has its own class; its title is translated. Its rebuild path calls adopt: too.
+    if (!NSThread.isMainThread || ![page isKindOfClass:sg_rootClass] ||
         ![sections isKindOfClass:NSArray.class]) {
         sg_adopt(page, cmd, sections);
         return;
@@ -122,7 +121,7 @@ static void adoptSections(id<SGPerfSettingsPage> page, SEL cmd, NSArray *section
     sg_adopt(page, cmd, augmented);
 }
 
-// SGOnboardingController.finish is v16@0:8 at 0x45348 in the pinned core.
+// SGOnboardingController.finish is v16@0:8 at 0x14ed94 in the pinned core.
 // Offer the choice before the original finish saves setup and potentially restarts.
 static NSString *const sg_lightModeOfferedKey = @"spotifyglass.performance.lightModeOffered";
 static char sg_offerPendingKey;
@@ -140,7 +139,7 @@ static void finishSetup(UIViewController *controller, SEL cmd) {
     }
     objc_setAssociatedObject(controller, &sg_offerPendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Choose your visual experience"
-        message:@"Light mode uses static song artwork and reduces visual effects to save power. Normal mode keeps animated effects. Music controls and synchronized lyrics work in both. You can change this later in Mod Settings → Performance."
+        message:@"Light mode uses static song artwork and reduces visual effects to save power. Normal mode keeps animated effects. Music controls and synchronized lyrics work in both. You can change this later in Chroma Settings → Performance."
         preferredStyle:UIAlertControllerStyleAlert];
     __weak UIViewController *weakController = controller;
     void (^choose)(BOOL) = ^(BOOL lightMode) {
@@ -174,10 +173,11 @@ void SGInstallPerformanceSettings(void) {
     dispatch_once(&once, ^{
         installSetupOffer();
         Class pageClass = NSClassFromString(@"SGModPage");
+        sg_rootClass = NSClassFromString(@"SGRootPage");
         sg_rowClass = NSClassFromString(@"SGModRow");
         sg_sectionClass = NSClassFromString(@"SGModSection");
         if (!SGPerfHasMethod(pageClass, @selector(adopt:), 'v', "@") ||
-            !SGPerfHasMethod(pageClass, @selector(title), '@', "")) return;
+            ![sg_rootClass isSubclassOfClass:pageClass]) return;
         for (NSString *name in @[@"setTitle:", @"setSubtitle:", @"setKey:", @"setSymbol:", @"setChanged:", @"setAction:", @"setValue:"])
             if (!SGPerfHasMethod(sg_rowClass, NSSelectorFromString(name), 'v', "@")) return;
         if (!SGPerfHasMethod(sg_rowClass, @selector(setDefaultOn:), 'v', "B") ||

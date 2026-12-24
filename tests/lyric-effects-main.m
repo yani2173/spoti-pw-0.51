@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Stand-ins with the ivar and method ABI verified in the pinned 0.51.0 core. The recording
+// Stand-ins with the ivar and method ABI verified in the pinned 1.2.0 core. The recording
 // painter replaces UIKit drawing: these tests cover timing, policy and restoration only.
 static void check(BOOL condition, const char *message) {
     if (!condition) { fprintf(stderr, "FAIL: %s\n", message); exit(1); }

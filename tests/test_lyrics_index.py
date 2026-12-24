@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import random
+import shutil
 import struct
 import subprocess
 import sys
@@ -24,6 +25,7 @@ except ImportError:
     Uc = None
 
 ROOT = Path(__file__).resolve().parents[1]
+KIT = Path(os.environ.get("SG_OFFICIAL_KIT") or ROOT / "vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip")
 
 class Span(C.Structure):
     _fields_ = [("start", C.c_int64), ("end", C.c_int64)]
@@ -31,6 +33,8 @@ class Span(C.Structure):
 class Break(C.Structure):
     _fields_ = [("start", C.c_int64), ("end", C.c_int64), ("line", C.c_int64)]
 
+@unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "a C compiler is required for the timing index")
+@unittest.skipUnless(KIT.is_file(), "run scripts/fetch-official-kit.sh for actual-core differential tests")
 @unittest.skipUnless(Uc, "install unicorn==2.1.4 for actual-core differential tests")
 class LyricsIndexTests(unittest.TestCase):
     @classmethod
@@ -44,13 +48,13 @@ class LyricsIndexTests(unittest.TestCase):
         cls.lib.SGTimeIndexDestroy.argtypes = [C.c_void_p]
         cls.lib.SGTimeIndexQuery.argtypes = [C.c_void_p, C.c_double, C.POINTER(Break), C.c_size_t, C.POINTER(C.c_int64), C.POINTER(C.c_size_t), C.POINTER(C.c_int64), C.POINTER(C.c_int64)]
         cls.lib.SGTimeIndexQuery.restype = C.c_bool
-        with zipfile.ZipFile(ROOT / "vendor/releases/0.51.0/spoti.pw-0.51.0-kit.zip") as kit:
+        with zipfile.ZipFile(KIT) as kit:
             names = [n for n in kit.namelist() if n.endswith("/spotifyglass.dylib")]
             core = kit.read(names[0])
-        assert hashlib.sha256(core).hexdigest() == "0d8441d7eaaf4b120ccf9579c4e3cf321b60636eacf7f9e49088b96de2eb5829"
+        assert hashlib.sha256(core).hexdigest() == "73dfc87e3660b0194096456c0666ded34db9271ff6cd07b37756e117b1974d9c"
         cls.cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
         cls.base = 0x1000000
-        cls.cpu.mem_map(cls.base, 0x600000)
+        cls.cpu.mem_map(cls.base, 0xF40000)
         off = 32
         for _ in range(struct.unpack_from("<I", core, 16)[0]):
             command, size = struct.unpack_from("<II", core, off)
@@ -63,7 +67,7 @@ class LyricsIndexTests(unittest.TestCase):
         def count_stub(cpu, address, size, context):
             cpu.reg_write(UC_ARM64_REG_X0, cls.current_count)
             cpu.reg_write(UC_ARM64_REG_PC, cpu.reg_read(UC_ARM64_REG_X30))
-        cls.cpu.hook_add(UC_HOOK_CODE, count_stub, begin=cls.base + 0x3173c0, end=cls.base + 0x3173c0)
+        cls.cpu.hook_add(UC_HOOK_CODE, count_stub, begin=cls.base + 0x8d7260, end=cls.base + 0x8d7260)
 
     @classmethod
     def tearDownClass(cls):
@@ -79,18 +83,18 @@ class LyricsIndexTests(unittest.TestCase):
             if breaks:
                 self.cpu.mem_write(0x2300000, bytes(gaps))
             # Original non-fragile ivar offset table identifies these fields.
-            self.cpu.mem_write(0x2100000 + 48, struct.pack("<Q", 0x2100800)) # _kept
-            self.cpu.mem_write(0x2100000 + 120, struct.pack("<Q", 0x2200000)) # _spans
-            self.cpu.mem_write(0x2100000 + 128, struct.pack("<Q", 0x2300000)) # _breaks
-            self.cpu.mem_write(0x2100000 + 136, struct.pack("<Q", len(breaks)))
+            self.cpu.mem_write(0x2100000 + 104, struct.pack("<Q", 0x2100800)) # _lines
+            self.cpu.mem_write(0x2100000 + 192, struct.pack("<Q", 0x2200000)) # _spans
+            self.cpu.mem_write(0x2100000 + 200, struct.pack("<Q", 0x2300000)) # _breaks
+            self.cpu.mem_write(0x2100000 + 208, struct.pack("<Q", len(breaks)))
             type(self).current_count = len(spans)
             for time in times:
                 self.cpu.mem_write(0x2400000, bytes(80))
-                for reg, value in [(UC_ARM64_REG_X0, 0x2100000), (UC_ARM64_REG_X2, 0x2400000), (UC_ARM64_REG_X3, 0x2400030), (UC_ARM64_REG_X4, 0x2400038), (UC_ARM64_REG_SP, 0x200ff00), (UC_ARM64_REG_X30, self.base + 0x600000)]:
+                for reg, value in [(UC_ARM64_REG_X0, 0x2100000), (UC_ARM64_REG_X2, 0x2400000), (UC_ARM64_REG_X3, 0x2400030), (UC_ARM64_REG_X4, 0x2400038), (UC_ARM64_REG_SP, 0x200ff00), (UC_ARM64_REG_X30, self.base + 0xF30000)]:
                     self.cpu.reg_write(reg, value)
                 self.cpu.reg_write(UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", time))[0])
-                self.cpu.emu_start(self.base + 0xce558, self.base + 0x600000, count=2000000)
-                self.assertEqual(self.cpu.reg_read(UC_ARM64_REG_PC), self.base + 0x600000)
+                self.cpu.emu_start(self.base + 0x35b2f4, self.base + 0xF30000, count=2000000)
+                self.assertEqual(self.cpu.reg_read(UC_ARM64_REG_PC), self.base + 0xF30000)
                 count = self.cpu.reg_read(UC_ARM64_REG_X0)
                 self.assertLessEqual(count, 6)
                 original = (struct.unpack("<6q", self.cpu.mem_read(0x2400000, 48))[:count], *struct.unpack("<qq", self.cpu.mem_read(0x2400030, 16)))
