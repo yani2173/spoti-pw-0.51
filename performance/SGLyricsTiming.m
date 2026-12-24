@@ -14,7 +14,7 @@
 
 static char timingKey;
 static ptrdiff_t spansOffset, breaksOffset, breakCountOffset;
-static Ivar keptIvar;
+static Ivar linesIvar;
 static NSUInteger (*originalQuery)(id, SEL, double, int64_t *, int64_t *, int64_t *);
 static void (*originalRebuild)(id, SEL);
 
@@ -28,9 +28,10 @@ static void timeLines(id view, SEL cmd) {
 static NSUInteger sungAt(id view, SEL cmd, double time, int64_t *active, int64_t *focus, int64_t *openBreak) {
     if (!NSThread.isMainThread || !isfinite(time)) return originalQuery(view, cmd, time, active, focus, openBreak);
     const char *bytes = (__bridge const void *)view;
-    id kept = object_getIvar(view, keptIvar);
-    if (![kept isKindOfClass:NSArray.class]) return originalQuery(view, cmd, time, active, focus, openBreak);
-    NSUInteger count = [kept count];
+    // 1.2.0 counts the drawn lines, not `_kept`, which now holds other lines.
+    id lines = object_getIvar(view, linesIvar);
+    if (![lines isKindOfClass:NSArray.class]) return originalQuery(view, cmd, time, active, focus, openBreak);
+    NSUInteger count = [lines count];
     if (count < 32 || count > 16384) return originalQuery(view, cmd, time, active, focus, openBreak);
     const SGTimeSpan *spans;
     const SGTimeBreak *breaks;
@@ -67,7 +68,7 @@ void SGInstallLyricsTiming(void) {
             method_getArgumentType(method, i, type, sizeof(type));
             if (strcmp(type, "^q")) return;
         }
-        const char *names[] = {"_spans", "_kept", "_breaks", "_breakCount"};
+        const char *names[] = {"_spans", "_lines", "_breaks", "_breakCount"};
         const char *types[] = {"^{?=qq}", "@\"NSArray\"", "^{?=qqq}", "Q"};
         ptrdiff_t ignored;
         ptrdiff_t *offsets[] = {&spansOffset, &ignored, &breaksOffset, &breakCountOffset};
@@ -76,7 +77,7 @@ void SGInstallLyricsTiming(void) {
             if (!ivar || strcmp(ivar_getTypeEncoding(ivar), types[i])) return;
             *offsets[i] = ivar_getOffset(ivar);
         }
-        keptIvar = class_getInstanceVariable(cls, "_kept");
+        linesIvar = class_getInstanceVariable(cls, "_lines");
         originalQuery = (void *)method_getImplementation(method);
         originalRebuild = (void *)method_getImplementation(class_getInstanceMethod(cls, sel_registerName("timeLines")));
         SGPerfReplaceMethod(cls, query, (IMP)sungAt);

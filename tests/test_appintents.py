@@ -43,6 +43,30 @@ class AppIntentsTests(unittest.TestCase):
                         self.assertEqual(merged['other'], 5)
                         self.assertIn('HostIntent', merged['actions'])
 
+    def test_named_sections_are_replaced_and_lists_only_gain_new_entries(self):
+        host = {'actions': {'HostIntent': {}}, 'entities': {'HostEntity': 1}, 'generator': {'name': 'host'},
+                'enums': [{'identifier': 'HostEnum'}, {'identifier': 'Shared', 'from': 'host'}],
+                'negativePhrases': ['kept', 'both'], 'autoShortcutProviderMangledName': 'host'}
+        ours = {'actions': {'ModIntent': {}}, 'entities': {}, 'queries': {}, 'generator': {'name': 'mod'},
+                'enums': [{'identifier': 'Shared', 'from': 'mod'}], 'negativePhrases': ['both', 'new'],
+                'autoShortcuts': [{'actionIdentifier': 'ModIntent'}], 'autoShortcutProviderMangledName': 'mod'}
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            ipa = folder / 'input.ipa'
+            (folder / 'extract.actionsdata').write_text(json.dumps(ours))
+            (folder / 'version.json').write_text('{}')
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                archive.writestr(MEMBER + 'extract.actionsdata', json.dumps(host))
+            subprocess.run(['python3', str(ROOT / 'scripts/merge-appintents.py'), str(ipa), APP, str(folder)],
+                           check=True, capture_output=True)
+            with zipfile.ZipFile(ipa) as archive:
+                merged = json.loads(archive.read(MEMBER + 'extract.actionsdata'))
+        self.assertEqual(merged, {
+            'actions': {'HostIntent': {}, 'ModIntent': {}}, 'entities': {'HostEntity': 1}, 'queries': {},
+            'generator': {'name': 'host'}, 'enums': [{'identifier': 'HostEnum'}, {'identifier': 'Shared', 'from': 'mod'}],
+            'negativePhrases': ['kept', 'both', 'new'], 'autoShortcuts': [{'actionIdentifier': 'ModIntent'}],
+            'autoShortcutProviderMangledName': 'mod'})
+
 
 if __name__ == '__main__':
     unittest.main()

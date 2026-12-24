@@ -86,18 +86,16 @@ class OfficialPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             host = {"CFBundleIdentifier": "com.spotify.client", "CFBundleExecutable": "Spotify",
-                    "CFBundleShortVersionString": "9.1.90", "CFBundleVersion": "91900000",
+                    "CFBundleShortVersionString": "9.2.4", "CFBundleVersion": "92400000",
                     "CFBundleName": "Spotify", "MinimumOSVersion": "16.1"}
             modes = (False, True) if ADDON else (False,)
-            for version, with_widget, optimized in itertools.product(("9.1.90", "9.1.78"), (True, False), modes):
-                with self.subTest(version=version, widget=with_widget, optimized=optimized):
-                    host["CFBundleShortVersionString"] = version
-                    host["CFBundleVersion"] = "91900000" if version == "9.1.90" else "91780000"
+            for with_widget, optimized in itertools.product((True, False), modes):
+                with self.subTest(widget=with_widget, optimized=optimized):
                     source, output = folder / "decrypted fixture.ipa", folder / "result.ipa"
                     with zipfile.ZipFile(source, "w") as archive:
                         archive.writestr(APP + "Info.plist", plistlib.dumps(host))
                         write_executable(archive, APP + "Spotify")
-                        archive.writestr(APP + "Metadata.appintents/extract.actionsdata", json.dumps({"actions": {"ExistingIntent": {}}}))
+                        archive.writestr(APP + "Metadata.appintents/extract.actionsdata", json.dumps({"actions": {"ExistingIntent": {}}, "enums": [{"identifier": "ExistingEnum"}]}))
                         archive.writestr(APP + "Watch/Watch.app/unused", b"watch placeholder")
                         if with_widget:
                             widget = APP + "PlugIns/WidgetExtension.appex/"
@@ -117,11 +115,11 @@ class OfficialPipelineTests(unittest.TestCase):
                         for name in manifest["load"][0]["dylibs"]:
                             self.assertIn(name, loads)
                         if optimized:
-                            addon_path = "@rpath/SGPerformance051.dylib"
+                            addon_path = "@rpath/SGPerformance120.dylib"
                             self.assertEqual(loads.count(addon_path), 1)
                             self.assertLess(loads.index("@rpath/spotifyglass.dylib"), loads.index(addon_path))
                             _, before, _ = inspect(Path(ADDON).read_bytes())
-                            member = APP + "Frameworks/SGPerformance051.dylib"
+                            member = APP + "Frameworks/SGPerformance120.dylib"
                             _, after, signed = inspect(built.read(member))
                             self.assertEqual(after, before)
                             self.assertTrue(signed)
@@ -131,7 +129,9 @@ class OfficialPipelineTests(unittest.TestCase):
                             self.assertTrue(signed)
                             self.assertTrue((built.getinfo(widget + "WidgetExtension").external_attr >> 16) & 0o111)
                             self.assertIn("@rpath/SpotifyGlassAppGroups.dylib", loads)
+                        self.assertFalse([name for name in loads if "AutoMix" in name], "the core opens AutoMix by itself")
                         for member in ("Frameworks/spotifyglass.dylib", "Frameworks/SpotifyGlassAppGroups.dylib",
+                                       "Frameworks/SpotifyGlassAutoMix.dylib", "Frameworks/SpotifyGlassAutoMix26.dylib",
                                        "PlugIns/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity"):
                             _, before, _ = inspect(kit.read("files/" + member))
                             _, after, signed = inspect(built.read(APP + member))
@@ -146,8 +146,13 @@ class OfficialPipelineTests(unittest.TestCase):
                         extension = plistlib.loads(built.read(APP + "PlugIns/SpotifyGlassLiveActivity.appex/Info.plist"))
                         self.assertEqual(extension["CFBundleIdentifier"], "com.spotify.client.liveactivity")
                         self.assertEqual(extension["CFBundleVersion"], host["CFBundleVersion"])
-                        self.assertEqual(extension["CFBundleShortVersionString"], version)
-                        actions = json.loads(built.read(APP + "Metadata.appintents/extract.actionsdata"))["actions"]
+                        self.assertEqual(extension["CFBundleShortVersionString"], host["CFBundleShortVersionString"])
+                        intents = json.loads(built.read(APP + "Metadata.appintents/extract.actionsdata"))
+                        ours = json.loads(kit.read("appintents/extract.actionsdata"))
+                        self.assertEqual(intents["enums"], [{"identifier": "ExistingEnum"}] + ours["enums"])
+                        self.assertEqual(intents["autoShortcuts"], ours["autoShortcuts"])
+                        self.assertEqual(len(built.namelist()), len(set(built.namelist())))
+                        actions = intents["actions"]
                         self.assertIn("ExistingIntent", actions)
                         self.assertEqual(json.loads(built.read(APP + "Metadata.appintents/version.json")),
                                          json.loads(kit.read("appintents/version.json")))

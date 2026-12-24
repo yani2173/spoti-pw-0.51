@@ -93,15 +93,17 @@ NSNotificationName const UIApplicationDidBecomeActiveNotification = @"UIApplicat
 @property (nonatomic) NSInteger calls;
 @property (nonatomic, strong) CADisplayLink *link;
 - (void)tick;
+- (void)frameTick;
 @end
 @implementation SGRKaraokeView
-- (void)tick { self.calls++; }
+- (void)tick {}
+- (void)frameTick { self.calls++; [self tick]; }
 @end
 @interface OtherTarget : NSObject
-- (void)tick;
+- (void)frameTick;
 @end
 @implementation OtherTarget
-- (void)tick {}
+- (void)frameTick {}
 @end
 @interface SGRWarpTicker : NSObject
 @property (nonatomic) NSInteger calls;
@@ -112,6 +114,7 @@ NSNotificationName const UIApplicationDidBecomeActiveNotification = @"UIApplicat
 - (void)tick:(CADisplayLink *)link { self.calls++; self.lastLink = link; }
 @end
 @interface SGVisualizerTicker : SGRWarpTicker
+@property (nonatomic, weak) id view;
 @end
 @implementation SGVisualizerTicker
 @end
@@ -119,6 +122,7 @@ NSNotificationName const UIApplicationDidBecomeActiveNotification = @"UIApplicat
 // on change. Simulate processing here to verify policy integration, not GPU output.
 @interface SGVisualizerView : NSObject
 @property (nonatomic) BOOL running, processing;
+@property (nonatomic, copy) NSArray *barSurfaces;
 - (void)updateLink;
 @end
 @implementation SGVisualizerView
@@ -139,6 +143,9 @@ NSNotificationName const UIApplicationDidBecomeActiveNotification = @"UIApplicat
 @property (nonatomic, strong) id lastClip;
 - (void)didMoveToWindow;
 - (void)showClip:(id)clip;
+- (void)showClipAhead:(id)clip;
+- (void)showClip:(id)clip ahead:(BOOL)ahead;
+@property (nonatomic) BOOL lastAhead;
 @end
 @implementation SGTestAnimatedCoverModel
 - (void)show:(BOOL)shown animated:(BOOL)animated { (void)animated; self.shown = shown; }
@@ -148,7 +155,9 @@ NSNotificationName const UIApplicationDidBecomeActiveNotification = @"UIApplicat
     return [super valueForKey:key];
 }
 - (void)didMoveToWindow { self.windowMoves++; }
-- (void)showClip:(id)clip { self.lastClip = clip; self.clipPlaying = self.playing; }
+- (void)showClip:(id)clip { [self showClip:clip ahead:NO]; }
+- (void)showClipAhead:(id)clip { [self showClip:clip ahead:YES]; }
+- (void)showClip:(id)clip ahead:(BOOL)ahead { self.lastClip = clip; self.lastAhead = ahead; self.clipPlaying = self.playing; }
 @end
 @interface SGRPlayerAnimatedView : SGTestAnimatedCoverModel
 @end
@@ -181,6 +190,10 @@ NSNotificationName const UIApplicationDidBecomeActiveNotification = @"UIApplicat
 @end
 @implementation SGModPage
 - (void)adopt:(NSArray *)sections { self.sections = sections; self.adoptions++; }
+@end
+@interface SGRootPage : SGModPage
+@end
+@implementation SGRootPage
 @end
 static void require(BOOL condition, const char *message) {
     if (!condition) { fprintf(stderr, "FAIL: %s\n", message); exit(1); }
@@ -223,7 +236,7 @@ int main(int argc, const char *argv[]) {
             SGRWarpTicker *ticker = [SGRWarpTicker new];
             CADisplayLink *gpu = [CADisplayLink displayLinkWithTarget:ticker selector:@selector(tick:)];
             SGRKaraokeView *view = [SGRKaraokeView new];
-            CADisplayLink *lyrics = [CADisplayLink displayLinkWithTarget:view selector:@selector(tick)];
+            CADisplayLink *lyrics = [CADisplayLink displayLinkWithTarget:view selector:@selector(frameTick)];
             SGRPlayerAnimatedView *cover = [SGRPlayerAnimatedView new];
             cover.playing = YES;
             [cover show:YES animated:NO];
@@ -245,8 +258,7 @@ int main(int argc, const char *argv[]) {
             require(class_addMethod(SGModRow.class, @selector(setChanged:), method_getImplementation(setter), "v20@0:8B16"),
                     "test installs an incompatible settings signature");
             SGInstallPerformance();
-            SGModPage *page = [SGModPage new];
-            page.title = @"Chroma";
+            SGModPage *page = [SGRootPage new];
             [page adopt:@[]];
             require(page.sections.count == 0 && page.adoptions == 1, "unsupported settings ABI leaves the original page untouched");
             puts("PASS: unsupported settings signature guard");
@@ -271,7 +283,7 @@ int main(int argc, const char *argv[]) {
             SGRWarpTicker *ticker = [SGRWarpTicker new];
             CADisplayLink *gpu = [CADisplayLink displayLinkWithTarget:ticker selector:@selector(tick:)];
             SGRKaraokeView *view = [SGRKaraokeView new];
-            CADisplayLink *lyrics = [CADisplayLink displayLinkWithTarget:view selector:@selector(tick)];
+            CADisplayLink *lyrics = [CADisplayLink displayLinkWithTarget:view selector:@selector(frameTick)];
             SGRPlayerAnimatedView *cover = [SGRPlayerAnimatedView new];
             cover.playing = YES;
             require(gpu.isPaused && !lyrics.isPaused && !cover.playing, "the saved Light mode applies to new GPU links and animated covers at startup");
@@ -325,7 +337,7 @@ int main(int argc, const char *argv[]) {
                 ? UIApplicationStateBackground : UIApplicationStateInactive;
             SGInstallPerformance();
             SGRKaraokeView *view = [SGRKaraokeView new];
-            CADisplayLink *link = [CADisplayLink displayLinkWithTarget:view selector:@selector(tick)];
+            CADisplayLink *link = [CADisplayLink displayLinkWithTarget:view selector:@selector(frameTick)];
             require(link.isPaused, "installation while inactive immediately suspends new links");
             link.paused = NO;
             require(link.isPaused, "owner resume cannot bypass an initially inactive app");
@@ -343,7 +355,7 @@ int main(int argc, const char *argv[]) {
         SGInstallPerformance();
         SGInstallPerformance();
         SGRKaraokeView *view = [SGRKaraokeView new];
-        CADisplayLink *link = [CADisplayLink displayLinkWithTarget:view selector:@selector(tick)];
+        CADisplayLink *link = [CADisplayLink displayLinkWithTarget:view selector:@selector(frameTick)];
         view.link = link;
         link.preferredFramesPerSecond = 120;
         [link fire];
@@ -352,7 +364,7 @@ int main(int argc, const char *argv[]) {
         require(link.isPaused, "existing lyrics link pauses immediately");
         [link fire];
         require(view.calls == 1, "inactive lyrics do not tick");
-        CADisplayLink *late = [CADisplayLink displayLinkWithTarget:view selector:@selector(tick)];
+        CADisplayLink *late = [CADisplayLink displayLinkWithTarget:view selector:@selector(frameTick)];
         require(late.isPaused, "a late link stays paused while UIApplication still reports Active");
         notify(UIApplicationDidBecomeActiveNotification);
         require(!link.isPaused && !late.isPaused, "links resume after becoming active");
@@ -376,7 +388,7 @@ int main(int argc, const char *argv[]) {
         SGRKaraokeView *reentrant = [SGRKaraokeView new];
         link.pauseObserver = ^(BOOL paused) {
             if (paused && !reentrant.link)
-                reentrant.link = [CADisplayLink displayLinkWithTarget:reentrant selector:@selector(tick)];
+                reentrant.link = [CADisplayLink displayLinkWithTarget:reentrant selector:@selector(frameTick)];
         };
         notify(UIApplicationWillResignActiveNotification);
         require(reentrant.link.isPaused, "a link created by a pause observer is safely suspended");
@@ -387,7 +399,7 @@ int main(int argc, const char *argv[]) {
         __block BOOL interruptedResume = NO;
         for (NSInteger i = 0; i < 10; i++) {
             SGRKaraokeView *item = [SGRKaraokeView new];
-            item.link = [CADisplayLink displayLinkWithTarget:item selector:@selector(tick)];
+            item.link = [CADisplayLink displayLinkWithTarget:item selector:@selector(frameTick)];
             item.link.pauseObserver = ^(BOOL paused) {
                 if (!paused && !interruptedResume) {
                     interruptedResume = YES;
@@ -416,7 +428,7 @@ int main(int argc, const char *argv[]) {
         require(drainedNotifications && !link.isPaused,
                 "a stale queued notification cannot overwrite a newer main-thread state");
         OtherTarget *other = [OtherTarget new];
-        CADisplayLink *untouched = [CADisplayLink displayLinkWithTarget:other selector:@selector(tick)];
+        CADisplayLink *untouched = [CADisplayLink displayLinkWithTarget:other selector:@selector(frameTick)];
         require(untouched.target == other, "other targets retain Apple's original behavior");
         __weak SGRKaraokeView *released = view;
         view = nil;
@@ -430,7 +442,7 @@ int main(int argc, const char *argv[]) {
         __weak CADisplayLink *releasedLink;
         @autoreleasepool {
             SGRKaraokeView *temporary = [SGRKaraokeView new];
-            CADisplayLink *temporaryLink = [CADisplayLink displayLinkWithTarget:temporary selector:@selector(tick)];
+            CADisplayLink *temporaryLink = [CADisplayLink displayLinkWithTarget:temporary selector:@selector(frameTick)];
             releasedLink = temporaryLink;
             temporaryLink = nil;
         }
@@ -438,13 +450,13 @@ int main(int argc, const char *argv[]) {
         CADisplayLink *pausedOrphan;
         @autoreleasepool {
             SGRKaraokeView *temporary = [SGRKaraokeView new];
-            pausedOrphan = [CADisplayLink displayLinkWithTarget:temporary selector:@selector(tick)];
+            pausedOrphan = [CADisplayLink displayLinkWithTarget:temporary selector:@selector(frameTick)];
             temporary.link = pausedOrphan;
             pausedOrphan.paused = YES;
         }
         require(pausedOrphan.invalidated, "owner-paused links clean up without another frame");
         __block SGRKaraokeView *backgroundReleased = [SGRKaraokeView new];
-        CADisplayLink *backgroundLink = [CADisplayLink displayLinkWithTarget:backgroundReleased selector:@selector(tick)];
+        CADisplayLink *backgroundLink = [CADisplayLink displayLinkWithTarget:backgroundReleased selector:@selector(frameTick)];
         dispatch_sync(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             @autoreleasepool { backgroundReleased = nil; }
         });
@@ -453,7 +465,7 @@ int main(int argc, const char *argv[]) {
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
         require(backgroundLink.invalidated, "off-main view release schedules link cleanup on main");
         nilFactory = YES;
-        require([CADisplayLink displayLinkWithTarget:reentrant selector:@selector(tick)] == nil,
+        require([CADisplayLink displayLinkWithTarget:reentrant selector:@selector(frameTick)] == nil,
                 "a failed original factory remains nil");
         nilFactory = NO;
         SGRWarpTicker *warp = [SGRWarpTicker new];
@@ -498,6 +510,28 @@ int main(int argc, const char *argv[]) {
         while (!drainedNotifications && notificationDeadline.timeIntervalSinceNow > 0)
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
         require(drainedNotifications && !warpLink.isPaused, "stale queued transition starts cannot pause completed transitions");
+        SGVisualizerView *bar = [SGVisualizerView new], *full = [SGVisualizerView new];
+        bar.barSurfaces = @[@"tab bar"];
+        full.barSurfaces = @[];
+        SGVisualizerTicker *barTicker = [SGVisualizerTicker new], *fullTicker = [SGVisualizerTicker new];
+        barTicker.view = bar;
+        fullTicker.view = full;
+        CADisplayLink *barLink = [CADisplayLink displayLinkWithTarget:barTicker selector:@selector(tick:)];
+        CADisplayLink *fullLink = [CADisplayLink displayLinkWithTarget:fullTicker selector:@selector(tick:)];
+        notify(@"spotifyglass.playerTransition");
+        [barLink fire];
+        require(!barLink.isPaused && barTicker.calls == 1 && fullLink.isPaused,
+                "the shader around the tab bar stays in motion while the player opens");
+        SGSetLightMode(YES);
+        require(barLink.isPaused, "Light mode still stops the tab bar shader");
+        SGSetLightMode(NO);
+        require(!barLink.isPaused && fullLink.isPaused, "leaving Light mode mid-transition frees only the tab bar shader");
+        notify(UIApplicationWillResignActiveNotification);
+        require(barLink.isPaused, "an inactive app draws no tab bar shader");
+        notify(UIApplicationDidBecomeActiveNotification);
+        require(!barLink.isPaused && !fullLink.isPaused, "both shaders resume with the app");
+        [barLink invalidate];
+        [fullLink invalidate];
         __weak SGRWarpTicker *retainedOnlyByLink;
         CADisplayLink *transientLink;
         @autoreleasepool {
@@ -510,8 +544,8 @@ int main(int argc, const char *argv[]) {
         require(retainedOnlyByLink.calls == 1, "a link-owned ticker still receives callbacks");
         [transientLink invalidate];
         require(retainedOnlyByLink == nil, "invalidate releases the ticker while the link object is retained");
-        SGModPage *root = [SGModPage new];
-        root.title = @"Chroma";
+        SGModPage *root = [SGRootPage new];
+        root.title = @"Настройки на Chroma"; // The core translates it.
         SGModSection *existing = [SGModSection new];
         existing.rows = @[];
         [root adopt:@[existing]];
@@ -547,7 +581,7 @@ int main(int argc, const char *argv[]) {
         [root adopt:@[existing]];
         require(root.sections.count == 4 && root.adoptions == 3, "a rebuild regenerates the add-on sections once");
         SGModPage *unrelatedPage = [SGModPage new];
-        unrelatedPage.title = @"Player";
+        unrelatedPage.title = @"Chroma Settings";
         [unrelatedPage adopt:@[existing]];
         require(unrelatedPage.sections.count == 1, "other settings pages stay unchanged");
         SGRPlayerAnimatedView *cover = [SGRPlayerAnimatedView new];
@@ -687,6 +721,8 @@ int main(int argc, const char *argv[]) {
         require(!cover.playing && !pausedCover.playing, "existing animated covers pause immediately");
         [cover showClip:@"new track"];
         require(!cover.clipPlaying && [cover.lastClip isEqual:@"new track"], "new artwork still loads with its video paused");
+        [cover showClipAhead:@"next track"];
+        require(!cover.clipPlaying && cover.lastAhead && [cover.lastClip isEqual:@"next track"], "a clip shown ahead of its song is paused too");
         cover.playing = YES;
         require(!cover.playing, "a new playback request cannot restart animated artwork in Light mode");
         CADisplayLink *lightGpu = [CADisplayLink displayLinkWithTarget:warp selector:@selector(tick:)];

@@ -9,3 +9,5 @@ Password*.txt
 __pycache__/
 out/
 /video
+# Over GitHub's 100 MB file limit; scripts/fetch-official-kit.sh downloads and verifies it.
+/vendor/releases/1.2.0/*.zip*

@@ -1,4 +1,4 @@
-name: Check 0.51.0 performance add-on
+name: Check 1.2.0 performance add-on
 on:
   push:
     branches: ['optimize/**']
@@ -15,13 +15,19 @@ jobs:
           python-version: '3.12'
       - name: Install actual-core timing emulator
         run: python3 -m pip install unicorn==2.1.4
+      - uses: actions/cache@v4
+        with:
+          path: vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip
+          key: official-kit-${{ hashFiles('vendor/releases/1.2.0/SHA256SUMS') }}
+      - name: Get the official kit
+        run: scripts/fetch-official-kit.sh
       - name: Packaging regression tests
         run: python3 -m unittest discover -s tests -v
       - name: Test the actual add-on with UIKit stand-ins
         run: |
           mkdir -p out
           xcrun clang -fobjc-arc -DSG_PERFORMANCE_TEST -Wall -Wextra -Werror \
-            tests/performance-main.m performance/SGPerformance.m performance/SGPerfSettings.m performance/SGLightRendering.m performance/SGLyricsTiming.m performance/SGLyricsIndex.c -framework Foundation -o out/performance-tests
+            tests/performance-main.m performance/SGPerformance.m performance/SGPerfSettings.m performance/SGLightRendering.m performance/SGLyricsTiming.m performance/SGLyricsIndex.c -framework Foundation -framework QuartzCore -o out/performance-tests
           out/performance-tests
           out/performance-tests setup-light
           out/performance-tests setup-normal
@@ -36,11 +42,12 @@ jobs:
           out/performance-tests automatic-seeded-fair
       - name: Test lighter visualizer processing and decorative transitions
         run: |
-          xcrun clang -fobjc-arc -Wall -Wextra -Werror tests/light-rendering-main.m performance/SGLightRendering.m -framework Foundation -o out/light-rendering-tests
+          xcrun clang -fobjc-arc -Wall -Wextra -Werror tests/light-rendering-main.m performance/SGLightRendering.m -framework Foundation -framework QuartzCore -o out/light-rendering-tests
           out/light-rendering-tests
           out/light-rendering-tests seeded
           out/light-rendering-tests unsupported-visualizer
           out/light-rendering-tests unsupported-artwork
+          out/light-rendering-tests unsupported-card
       - name: Test timing index lifecycle and fallback
         run: |
           xcrun clang -fobjc-arc -Wall -Wextra -Werror tests/lyrics-timing-main.m performance/SGLyricsTiming.m performance/SGLyricsIndex.c -framework Foundation -o out/lyrics-timing-tests
@@ -53,12 +60,12 @@ jobs:
           out/lyric-effects-tests disabled
           out/lyric-effects-tests light-mode
           out/lyric-effects-tests unsupported
-      - name: Test guarded 0.51.0 lyrics repairs
+      - name: Test guarded 1.2.0 lyrics repairs
         run: |
           python3 - <<'PYTHON'
           import zipfile
-          with zipfile.ZipFile('vendor/releases/0.51.0/spoti.pw-0.51.0-kit.zip') as kit:
-              names = [n for n in kit.namelist() if n.endswith('/spotifyglass.dylib') or n == 'spotifyglass.dylib']
+          with zipfile.ZipFile('vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip') as kit:
+              names = [n for n in kit.namelist() if n.endswith('/spotifyglass.dylib')]
               assert len(names) == 1, names
               open('out/original-core.dylib', 'wb').write(kit.read(names[0]))
           PYTHON
@@ -70,12 +77,12 @@ jobs:
         run: |
           brew install ldid
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4
-      - name: Package official and optimized 0.51.0 for both supported Spotify versions
+      - name: Package official and optimized 1.2.0
         env:
-          SG_OFFICIAL_KIT: ${{ github.workspace }}/vendor/releases/0.51.0/spoti.pw-0.51.0-kit.zip
-          SG_PERFORMANCE_DYLIB: ${{ github.workspace }}/out/SGPerformance051.dylib
+          SG_OFFICIAL_KIT: ${{ github.workspace }}/vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip
+          SG_PERFORMANCE_DYLIB: ${{ github.workspace }}/out/SGPerformance120.dylib
         run: python3 -m unittest discover -s tests -v
       - uses: actions/upload-artifact@v5
         with:
-          name: SGPerformance051
-          path: out/SGPerformance051.dylib
+          name: SGPerformance120
+          path: out/SGPerformance120.dylib

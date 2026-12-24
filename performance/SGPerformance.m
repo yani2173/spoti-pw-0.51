@@ -14,8 +14,8 @@
 #import <QuartzCore/QuartzCore.h>
 #endif
 
-// An add-on for the verified official 0.51.0 kit, not a replacement spotifyglass.dylib.
-// Its SGRKaraokeView.startLink passes self as the display link target (see README.md).
+// An add-on for the verified official 1.2.0 kit, not a replacement spotifyglass.dylib.
+// Its SGRKaraokeView.startLink passes self and frameTick to the display link (see README.md).
 // The run loop retains the link and the link retains its target; this proxy holds the view weakly.
 @interface SGPerfDisplayTarget : NSObject
 @property (nonatomic, weak) id target;
@@ -63,6 +63,8 @@ static NSProcessInfoThermalState sg_thermalState;
 static Class sg_lyricsClass;
 static Class sg_warpTickerClass;
 static Class sg_visualizerTickerClass;
+static BOOL sg_tickerHasView;
+static SEL sg_lyricsFrame;
 static NSHashTable<SGPerfDisplayTarget *> *sg_targets;
 static NSHashTable *sg_animatedCovers;
 static CADisplayLink *(*sg_factory)(id, SEL, id, SEL);
@@ -74,7 +76,7 @@ static char sg_coverKey;
 static ptrdiff_t sg_coverPlayingOffset;
 static void (*sg_coverPlaying)(id, SEL, BOOL);
 static void (*sg_coverWindow)(id, SEL);
-static void (*sg_coverClip)(id, SEL, id);
+static void (*sg_coverClip)(id, SEL, id, BOOL);
 static atomic_uint_fast64_t sg_activityGeneration;
 static atomic_uint_fast64_t sg_transitionGeneration;
 
@@ -105,8 +107,18 @@ NSString *SGPerformanceLightModeStatus(void) {
     return @"Light · Cooling";
 }
 
+// 1.2.0 draws the shader around the tab bar and mini player with the same visualizer classes.
+// It stays on screen while lists scroll and the player opens, so freezing it there would show.
+static BOOL drawsBar(SGPerfDisplayTarget *proxy) {
+    id ticker = proxy.target;
+    if (!sg_tickerHasView || object_getClass(ticker) != sg_visualizerTickerClass) return NO;
+    return SGVisualizerDrawsBar(((id (*)(id, SEL))objc_msgSend)(ticker, sel_registerName("view")));
+}
+
 static BOOL targetSuspended(SGPerfDisplayTarget *proxy) {
-    return suspended() || ((sg_lightMode || sg_tracking) && proxy.takesLink);
+    if (sg_inactive || (sg_lightMode && proxy.takesLink)) return YES;
+    if (!sg_transitioning && !(sg_tracking && proxy.takesLink)) return NO;
+    return !(proxy.takesLink && drawsBar(proxy));
 }
 
 static BOOL coverIsPlaying(id view) {
@@ -147,9 +159,10 @@ static void coverMovedToWindow(id view, SEL cmd) {
     if (NSThread.isMainThread) applyCoverState(view);
 }
 
-static void showCoverClip(id view, SEL cmd, id clip) {
+// Both showClip: and showClipAhead: end in this method in 1.2.0.
+static void showCoverClip(id view, SEL cmd, id clip, BOOL ahead) {
     if (NSThread.isMainThread) applyCoverState(view);
-    sg_coverClip(view, cmd, clip);
+    sg_coverClip(view, cmd, clip, ahead);
 }
 
 static void pauseTarget(SGPerfDisplayTarget *target) {
@@ -177,12 +190,12 @@ static void applyState(SGPerfDisplayTarget *proxy) {
         return;
     }
     if (self.takesLink) ((void (*)(id, SEL, id))objc_msgSend)(target, @selector(tick:), link);
-    else ((void (*)(id, SEL))objc_msgSend)(target, @selector(tick));
+    else ((void (*)(id, SEL))objc_msgSend)(target, sg_lyricsFrame);
 }
 @end
 
 static CADisplayLink *displayLink(id cls, SEL cmd, id target, SEL selector) {
-    BOOL lyrics = [target isKindOfClass:sg_lyricsClass] && selector == @selector(tick);
+    BOOL lyrics = selector == sg_lyricsFrame && [target isKindOfClass:sg_lyricsClass];
     Class clsOfTarget = object_getClass(target);
     BOOL ticker = selector == @selector(tick:) &&
         ((sg_warpTickerClass && clsOfTarget == sg_warpTickerClass) ||
@@ -391,16 +404,15 @@ void SGInstallPerformance(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         sg_lyricsClass = NSClassFromString(@"SGRKaraokeView");
-        Method tick = class_getInstanceMethod(sg_lyricsClass, @selector(tick));
-        char result[16] = {0};
-        if (tick) method_getReturnType(tick, result, sizeof(result));
-        if (!tick || result[0] != 'v' || method_getNumberOfArguments(tick) != 2) return;
+        sg_lyricsFrame = sel_registerName("frameTick");
+        if (!SGPerfHasMethod(sg_lyricsClass, sg_lyricsFrame, 'v', "")) return;
         Method factory = class_getClassMethod(CADisplayLink.class, @selector(displayLinkWithTarget:selector:));
         Method paused = class_getInstanceMethod(CADisplayLink.class, @selector(setPaused:));
         Method invalidated = class_getInstanceMethod(CADisplayLink.class, @selector(invalidate));
         if (!factory || !paused || !invalidated) return;
         sg_warpTickerClass = tickerClass(@"SGRWarpTicker");
         sg_visualizerTickerClass = tickerClass(@"SGVisualizerTicker");
+        sg_tickerHasView = sg_visualizerTickerClass && SGPerfHasMethod(sg_visualizerTickerClass, sel_registerName("view"), '@', "");
         sg_targets = [NSHashTable weakObjectsHashTable];
         sg_animatedCovers = [NSHashTable weakObjectsHashTable];
         sg_lightMode = desiredLightMode();
@@ -454,23 +466,23 @@ void SGInstallPerformance(void) {
         if (playing && type && (strcmp(type, "B") == 0 || strcmp(type, "c") == 0) &&
             SGPerfHasMethod(coverClass, NSSelectorFromString(@"setPlaying:"), 'v', "B") &&
             SGPerfHasMethod(coverClass, NSSelectorFromString(@"didMoveToWindow"), 'v', "") &&
-            SGPerfHasMethod(coverClass, NSSelectorFromString(@"showClip:"), 'v', "@")) {
+            SGPerfHasMethod(coverClass, NSSelectorFromString(@"showClip:ahead:"), 'v', "@B")) {
             sg_coverPlayingOffset = ivar_getOffset(playing);
             Method setter = class_getInstanceMethod(coverClass, NSSelectorFromString(@"setPlaying:"));
             Method window = class_getInstanceMethod(coverClass, NSSelectorFromString(@"didMoveToWindow"));
-            Method clip = class_getInstanceMethod(coverClass, NSSelectorFromString(@"showClip:"));
+            Method clip = class_getInstanceMethod(coverClass, NSSelectorFromString(@"showClip:ahead:"));
             sg_coverPlaying = (void (*)(id, SEL, BOOL))method_getImplementation(setter);
             sg_coverWindow = (void (*)(id, SEL))method_getImplementation(window);
-            sg_coverClip = (void (*)(id, SEL, id))method_getImplementation(clip);
+            sg_coverClip = (void (*)(id, SEL, id, BOOL))method_getImplementation(clip);
             SGPerfReplaceMethod(coverClass, NSSelectorFromString(@"setPlaying:"), (IMP)setCoverPlaying);
             SGPerfReplaceMethod(coverClass, NSSelectorFromString(@"didMoveToWindow"), (IMP)coverMovedToWindow);
-            SGPerfReplaceMethod(coverClass, NSSelectorFromString(@"showClip:"), (IMP)showCoverClip);
+            SGPerfReplaceMethod(coverClass, NSSelectorFromString(@"showClip:ahead:"), (IMP)showCoverClip);
         }
         SGInstallLightRendering(sg_lightMode, sg_inactive, sg_transitioning || sg_tracking);
         installTrackingObserver();
         SGInstallLyricsTiming();
         SGInstallPerformanceSettings();
-        NSLog(@"[spoti-perf] 0.51.0: lyrics lifecycle and player-transition suspension installed");
+        NSLog(@"[spoti-perf] 1.2.0: lyrics lifecycle and player-transition suspension installed");
     });
 }
 

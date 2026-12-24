@@ -2,104 +2,152 @@
   <img src="docs/icon.png" width="96" alt="">
 </p>
 
-<h1 align="center">spoti.pw</h1>
+<h1 align="center">Chroma</h1>
 
 <p align="center">Spotify, in glass.</p>
 
 <p align="center">
+  <a href="https://github.com/skopevoj/spoti.pw/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/Chroma-1.2.0-2F5BFF?style=for-the-badge" alt="Chroma 1.2.0"></a>
   <img src="https://img.shields.io/badge/iOS-000000?style=for-the-badge&logo=ios&logoColor=white" alt="iOS">
-  <img src="https://img.shields.io/badge/Spotify-9.1.90-1ED760?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.1.90">
-  <img src="https://img.shields.io/badge/Objective--C-3A95E3?style=for-the-badge&logo=apple&logoColor=white" alt="Objective-C">
-  <img src="https://img.shields.io/badge/GitHub_Actions-2671E5?style=for-the-badge&logo=githubactions&logoColor=white" alt="GitHub Actions">
+  <img src="https://img.shields.io/badge/Spotify-9.2.4-1ED760?style=for-the-badge&logo=spotify&logoColor=white" alt="Spotify 9.2.4">
   <img src="https://img.shields.io/badge/License-PolyForm_Strict_1.0.0-blue?style=for-the-badge" alt="PolyForm Strict 1.0.0">
 </p>
 
 <p align="center">
-  <a href="https://spoti.pw">spoti.pw</a> ·
+  <a href="https://chroma.pw">chroma.pw</a> ·
   <a href="#build-it">Build it</a> ·
   <a href="docs/tweaks.md">Hack on it</a> ·
-  <a href="https://ko-fi.com/darkksh">Support</a>
+  <a href="https://discord.gg/9e4GR8TKMj">Discord</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/now-playing.webp" width="16%" alt="Full screen player with lyrics">
-  <img src="docs/screenshots/album.webp" width="16%" alt="Album">
-  <img src="docs/screenshots/playlist.webp" width="16%" alt="Playlist">
-  <img src="docs/screenshots/queue.webp" width="16%" alt="Queue">
-  <img src="docs/screenshots/live-activity.webp" width="16%" alt="Live Activity on the lock screen">
-  <img src="docs/screenshots/home.webp" width="16%" alt="Home">
+  <img src="docs/media/player.webp" width="24%" alt="The player">
+  <img src="docs/media/lyrics.webp" width="24%" alt="Lyrics word by word">
+  <img src="docs/media/covers.webp" width="24%" alt="An album page with its animated cover">
+  <img src="docs/media/tab-bar-shader.webp" width="24%" alt="A shader around the tab bar">
 </p>
 
-This fork packages the original spoti.pw 0.51.0 release with an independent performance add-on,
-injected into your own decrypted Spotify IPA and signed with your own certificate.
+This fork packages the original Chroma (spoti.pw) 1.2.0 release with an independent performance add-on
+by Yani, injected into your own decrypted Spotify IPA and signed with your own certificate.
 
-The official **0.51.0** kit supports **Spotify 9.1.90 and 9.1.78**. Use a clean decrypted IPA of
-one of these versions; other releases have different classes and are rejected by the builder.
+The official **1.2.0** kit supports **Spotify 9.2.4** only. Use a clean decrypted IPA of that version;
+other versions have different classes and are rejected by the builder. Chroma unlocks nothing Spotify
+charges for: your account keeps exactly what its plan gives it.
 
 | | |
 |---|---|
 | The redesign | **iOS 26+** |
-| Legacy look | iOS 16.1+ |
-| Live Activity | iOS 17+ |
+| Spotify's own look, with Chroma's extras | iOS 16.1+ |
 
-The redesign is `UIGlassEffect`, which only exists from iOS 26. Below that the Redesigned UI switch
-is greyed out and the mod runs Spotify's own screens with everything else it adds on top. Both live
-in Settings → Mod Settings.
+## What this fork adds
+
+All of it is in **Chroma Settings**, in sections of its own:
+
+- **Performance → Light mode** keeps moving backgrounds and shaders still, shows the song's still
+  artwork instead of animated player covers and shortens transitions. Off by default, applies at once and is
+  remembered. Music controls and synchronized lyrics stay available.
+- **Performance → Automatic Light mode** uses it during Low Power Mode or serious heat, and gives the
+  effects back once power saving ends and the phone has cooled. Off by default; the **Status** row
+  shows the current mode and reason.
+- **Lyrics → Word effects** (on by default) themes matching words while they are sung: fire, ice, water,
+  love, shine, electric, night, sky, money, bloom, blood, party, toxic, purple and drip words get a soft
+  tint, a matching glow, a gentle lift and a few small particles drawn for the mod. The vocabulary
+  includes hip-hop words chosen around A$AP Rocky's catalogue. Light mode turns them off; Reduce
+  Motion keeps only the colors.
+- Without any switch, lyrics and decorative rendering stop while the app is inactive, and backgrounds,
+  covers and the player's visualizer pause while a list scrolls or the player opens. The shader around
+  the tab bar keeps moving then.
+- **Modified by Yani** at the bottom of the page opens https://yaniminchev.eu.
+
+Light mode does not reach every effect that is new in 1.2.0. The shader behind the full-screen lyrics,
+the CD, the ambient background and covers on Home and in Search have their own switches in Chroma.
+
+## What's in Chroma
+
+### Lyrics, word by word
+
+Each word lights up as it's sung, and the lines around it blur. Tap a line to jump there.
+
+- Translations under each line, and romanised or furigana lines
+- Pick the song's lyrics source and adjust its timing by holding the lyrics button
+- Right-to-left scripts the right way round
+- Lyrics on the lock screen, in a style you pick
+
+<p align="center">
+  <img src="docs/media/translation.webp" width="30%" alt="Lyrics translated line by line">
+  <img src="docs/media/lock-screen.webp" width="30%" alt="Picking a lock screen lyrics style">
+</p>
+
+### Covers that move
+
+Animated covers play in the player, on album pages, in lists, on Home and in Search.
+
+- Hold a cover to pick what shows there: an animated cover from another edition, or your own picture
+  or clip
+- Your own logos in place of album and artist names, with an editor
+- A CD that slides out of its case
+
+<p align="center">
+  <img src="docs/media/cd.webp" width="30%" alt="A CD sliding out of the album cover">
+</p>
+
+### Shaders
+
+Moving pictures behind the player and around the tab bar, from built-in ones or ones shared on
+chroma.pw.
+
+<p align="center">
+  <img src="docs/media/shaders.webp" width="30%" alt="Picking a shader behind the player">
+</p>
+
+### The tab bar
+
+The Music app style tab bar and mini player. Pick the tabs, their order and the mini player's
+controls, and the player opens out of the mini player.
+
+<p align="center">
+  <img src="docs/media/tab-bar.webp" width="30%" alt="The tab bar page">
+  <img src="docs/media/glass.webp" width="30%" alt="Liquid Glass options">
+</p>
+
+### Sound
+
+EQ, bass boost, balance for each output, headphone corrections and presets, plus speed, pitch and
+reverb.
+
+<p align="center">
+  <img src="docs/media/sound.webp" width="30%" alt="Audio effects">
+</p>
+
+### And more
+
+- Podcasts in the redesign, with show and episode pages and an episode player
+- A landscape player
+- A Live Activity with the controls, the queue or a sleep timer
+- App icons, an app-wide font, an accent colour and true black
+- Chroma in ten languages
 
 ## Build it
 
-No IPA is distributed. Bring a decrypted **Spotify 9.1.90 or 9.1.78** IPA; you get an unsigned
-`spoti.pw-<mod version>.ipa` to sign with SideStore, Feather or any certificate signer. Each
-[release](https://github.com/skopevoj/spoti.pw/releases) also carries the tweak's `.deb`.
+No IPA is distributed. Bring a decrypted **Spotify 9.2.4** IPA; you get an unsigned IPA to sign with
+SideStore, Feather or any certificate signer. [chroma.pw/patch](https://chroma.pw/patch) and the
+upstream workflow build the original release without this fork's add-on.
 
 ### Build with GitHub Actions
 
-Fork the repo, enable Actions, run **Build IPA from your own Spotify IPA**. It takes a direct link to
+Enable Actions in your fork and run **Build IPA from your own Spotify IPA**. It takes a direct link to
 your decrypted `.ipa` and hands the built IPA back as a workflow artifact. No Mac needed; the link is
-masked in the log and the result stays in your fork.
+masked in the log and the result stays in your fork. Download **spoti.ipa** from the run's Artifacts,
+unzip it, then sign and install the enclosed IPA. The workflow offers two modes:
 
-This repository retains the original public `v0.51.0` tag and its official compiled release files
-under `vendor/releases/0.51.0/`. The older public source has been removed from the working tree. Historical upstream tags remain
-unchanged for provenance. The current build uses the actual compiled **0.51.0** kit; the editable
-app code in this checkout is our independent add-on under `performance/`.
+- **optimized-1.2.0** (default): the original 1.2.0 plus the add-on.
+- **official-1.2.0**: the unmodified official release, for comparison.
 
-The workflow offers two modes:
-
-- **optimized-0.51.0** (default): original 0.51.0 plus an independent performance add-on. It breaks
-  the lyrics view/display-link retention cycle and suspends lyrics animation while the app is inactive,
-  including late-created links and background launches. Links are cleaned up when their view is released,
-  even while paused. During player opening/closing transitions, lyrics, moving-background and visualizer
-  display links are suspended until completion. Original owner pauses, callback arguments and normal
-  frame-rate settings are preserved.
-- **official-0.51.0**: the unmodified official build, for comparison.
-
-Both modes verify the official kit's published SHA-256 and compare the final core's Mach-O code/data
-sections to that kit after signing. The optimized output is `spoti.pw-0.51.0-optimized.ipa`.
-The builder rejects encrypted main executables and verifies that the app loads every required mod dylib.
-Download **spoti.ipa** from the workflow's Artifacts, unzip it, then sign/install the enclosed IPA.
-Use a clean decrypted Spotify 9.1.90 or 9.1.78 IPA with no existing spoti.pw injection.
-
-In the optimized build, open **Mod Settings → Performance → Light mode** to keep moving backgrounds
-and the visualizer still and pause animated player covers. The switch is off by default, applies
-immediately and persists across launches. Music controls and synchronized lyrics stay available.
-Turning it off restores the visual effects requested by the app without overriding its pause states.
-**Automatic Light mode** is a separate, default-off switch in the same section. Enable it to use
-Light mode during Low Power Mode or serious/critical thermal pressure. Effects return when power
-saving ends and the phone has cooled to its normal thermal state; a manual Light mode choice stays
-on. The **Status** row shows the current mode and reason. Both switches apply live and persist.
-**Mod Settings → Lyrics → Word effects** (on by default) themes matching words while they are
-sung: fire, ice, water, love, shine, electric, night, sky, money, bloom, blood, party, toxic, purple and drip words get a soft tint, a matching glow,
-a gentle lift and a few small particles drawn for the mod, such as flames, snow crystals, cut stones or double cups. The vocabulary includes hip-hop words chosen around A$AP Rocky's catalogue (fashion houses, jewelry, lean, "A$AP" itself). Light mode turns them off; Reduce Motion keeps only the colors.
-The bottom of Mod Settings also has **Modified by Yani**; tap it to open https://yaniminchev.eu.
-
-The add-on is described in [performance/README.md](performance/README.md), including the ABI evidence
-from the real 0.51.0 binary. These are lifecycle and transition-workload optimizations; device frame pacing, memory, and battery
-use still need testing on an iPhone. It does not refactor the unavailable 0.51.0 source or hide its version.
-
-Local commands:
-
-    make release-optimized IPA="/path/to/decrypted Spotify 9.1.90.ipa"  # Xcode + Python 3.11+, cyan, ldid, unzip, zip
-    make release-official IPA="/path/to/decrypted Spotify 9.1.90.ipa"   # same tools without an Xcode compilation
+Both verify the kit's published SHA-256 and compare the final dylibs' Mach-O code and data sections with
+that kit after signing. The builder rejects encrypted main executables and IPAs that already carry the
+mod, and verifies that the app loads every required dylib. Alternate app icons are included when the
+IPA's own artwork unlocks them, as in the official patcher; picking a different main icon at build
+time is only in the official patcher.
 
 ### Build on a Mac
 
@@ -108,9 +156,15 @@ Install Xcode, Python 3.11+, `ldid` and the pinned packaging tool:
     brew install ldid
     python3 -m pip install "git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4"
 
-Put a clean supported Spotify IPA in `ipa/`, then run `make release`. Both `make build` and
-`make release` package **optimized 0.51.0**. `make release-official` packages the original release.
-Theos is not required. No source for the upstream 0.51.0 core is included.
+Put a clean Spotify 9.2.4 IPA in `ipa/`, then run `make release`, or name the file:
+
+    make release-optimized IPA="/path/to/decrypted Spotify 9.2.4.ipa"
+    make release-official IPA="/path/to/decrypted Spotify 9.2.4.ipa"   # needs no Xcode
+
+`make build` and `make release` both package **optimized 1.2.0**, as `out/spoti.pw-1.2.0-optimized.ipa`.
+Theos is not required. The first build downloads the official kit (118 MB) into
+`vendor/releases/1.2.0/`; `make kit` does only that. The kit is too large for GitHub to hold in the
+repository, so its checksum is pinned instead.
 
 For optional USB installation, `make install` builds the optimized IPA and signs it using
 `.signing.env`; copy `.signing.env.example` and fill in your certificate details. This also needs
@@ -118,24 +172,27 @@ For optional USB installation, `make install` builds the optimized IPA and signs
 with the same working Bundle ID.
 
 Run `make test` for packaging regression tests. CI also tests the actual add-on with UIKit stand-ins,
-compiles its arm64 iOS dylib, and packages both supported Spotify versions with the official kit.
+compiles its arm64 iOS dylib, and packages both modes with the official kit.
 
 ### Signing
 
 Sign with a bundle id matching your certificate's App ID. If it doesn't match, the app still works
-but tapping the player on the lock screen won't open it — and it tells you on first launch which id
+but tapping the player on the lock screen won't open it, and it tells you on first launch which id
 to use. In Feather, copy the App ID into **Identifier** and leave **PPQ protection** off; AltStore,
 SideStore and Sideloadly get this right on their own.
 
 Whether the signed app replaces an existing installation depends on the Bundle ID used by your signer.
 
-## Support
+## How it is made
 
-If it made your phone nicer to use, a coffee is a good way to say so.
+The 1.2.0 core is compiled upstream code; its source is not public and is not part of this repository.
+The editable code here is the add-on under `performance/`, described in
+[performance/README.md](performance/README.md) with the evidence from the real binary, and the
+packaging under `scripts/`. The kits of 0.51.0 and 0.50.0 stay under `vendor/releases/` for provenance,
+and historical upstream tags are unchanged.
 
-<a href="https://ko-fi.com/darkksh">
-  <img src="https://img.shields.io/badge/Ko--fi-Buy_me_a_coffee-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi">
-</a>
+These are lifecycle and rendering-workload optimizations. Frame pacing, memory and battery use still
+need testing on an iPhone; no measured improvement is claimed.
 
 ## Contributing
 
@@ -154,8 +211,10 @@ contribution; it is ticked once, before the first pull request is merged.
 
 ## Credits
 
-[spoti.pw](https://github.com/skopevoj/spoti.pw/releases/tag/v0.51.0) supplies the original release.
-[cyan](https://github.com/asdfzxcvbn/pyzule-rw) injects the binaries, and Xcode builds our add-on.
+[Chroma, formerly spoti.pw](https://github.com/skopevoj/spoti.pw/releases/tag/v1.2.0), by skopevoj supplies the
+original release; support its author [on Ko-fi](https://ko-fi.com/darkksh) and find help on its
+[Discord](https://discord.gg/9e4GR8TKMj). [cyan](https://github.com/asdfzxcvbn/pyzule-rw) injects the binaries, and
+Xcode builds our add-on. Chroma's headphone corrections come from [AutoEq](https://github.com/jaakkopasanen/AutoEq).
 
 ## License
 

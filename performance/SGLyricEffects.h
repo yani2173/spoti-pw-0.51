@@ -15,5 +15,5 @@ typedef struct {
     void (*glow)(id lit, float opacity);                         // glow strength while painted
 } SGLyricEffectPainter;
 
-// Installs once, only when the pinned 0.51.0 word view and word model have the verified ABI.
+// Installs once, only when the pinned 1.2.0 word view and word model have the verified ABI.
 void SGInstallLyricEffects(const SGLyricEffectPainter *painter);
