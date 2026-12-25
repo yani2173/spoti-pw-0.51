@@ -23,15 +23,17 @@ class OriginalCoreTests(unittest.TestCase):
         self.ipa, self.kit = self.folder / "test.ipa", self.folder / "kit.zip"
         self.core = bytes(executable())
         with zipfile.ZipFile(self.kit, "w") as kit:
-            kit.writestr("kit.json", json.dumps({"version": "1.2.0"}))
+            kit.writestr("kit.json", json.dumps({"version": "1.3.0"}))
             kit.writestr("files/Frameworks/spotifyglass.dylib", self.core)
             kit.writestr("files/Frameworks/SpotifyGlassAutoMix.dylib", self.core)
+            kit.writestr("files/PlugIns/SpotifyGlassLinks.appex/SpotifyGlassLinks", self.core)
+            kit.writestr("files/PlugIns/SpotifyGlassLinks.appex/content.js", b"not a binary")
 
-    def write_ipa(self, core=None, addon=False, loads=None, automix=True):
+    def write_ipa(self, core=None, addon=False, loads=None, automix=True, links=True):
         if loads is None:
             loads = ["@rpath/SpotifyGlassAppGroups.dylib", "@rpath/spotifyglass.dylib"]
             if addon:
-                loads.append("@rpath/SGPerformance120.dylib")
+                loads.append("@rpath/SGPerformance130.dylib")
         with zipfile.ZipFile(self.ipa, "w") as built:
             built.writestr("Payload/Spotify.app/Info.plist", plistlib.dumps({"CFBundleExecutable": "Spotify"}))
             built.writestr("Payload/Spotify.app/Spotify", executable([dylib_command(path) for path in loads]))
@@ -39,8 +41,10 @@ class OriginalCoreTests(unittest.TestCase):
             built.writestr("Payload/Spotify.app/Frameworks/spotifyglass.dylib", self.core if core is None else core)
             if automix is not None:
                 built.writestr("Payload/Spotify.app/Frameworks/SpotifyGlassAutoMix.dylib", self.core if automix is True else automix)
+            if links is not None:
+                built.writestr("Payload/Spotify.app/PlugIns/SpotifyGlassLinks.appex/SpotifyGlassLinks", self.core if links is True else links)
             if addon:
-                built.writestr("Payload/Spotify.app/Frameworks/SGPerformance120.dylib", b"fixture addon")
+                built.writestr("Payload/Spotify.app/Frameworks/SGPerformance130.dylib", b"fixture addon")
 
     def test_original_sections_are_accepted(self):
         self.write_ipa()
@@ -61,6 +65,16 @@ class OriginalCoreTests(unittest.TestCase):
         changed[4096] ^= 1
         self.write_ipa(automix=bytes(changed))
         with self.assertRaisesRegex(ValueError, "official Frameworks/SpotifyGlassAutoMix"):
+            verifier.verify(self.ipa, self.kit)
+
+    def test_missing_or_modified_extension_is_rejected(self):
+        self.write_ipa(links=None)
+        with self.assertRaisesRegex(ValueError, "missing PlugIns/SpotifyGlassLinks"):
+            verifier.verify(self.ipa, self.kit)
+        changed = bytearray(self.core)
+        changed[4096] ^= 1
+        self.write_ipa(links=bytes(changed))
+        with self.assertRaisesRegex(ValueError, "official PlugIns/SpotifyGlassLinks"):
             verifier.verify(self.ipa, self.kit)
 
     def test_source_replacement_is_rejected(self):
@@ -92,7 +106,7 @@ class OriginalCoreTests(unittest.TestCase):
 
     def test_loading_addon_before_original_core_is_rejected(self):
         self.write_ipa(addon=True, loads=["@rpath/SpotifyGlassAppGroups.dylib",
-                                        "@rpath/SGPerformance120.dylib", "@rpath/spotifyglass.dylib"])
+                                        "@rpath/SGPerformance130.dylib", "@rpath/spotifyglass.dylib"])
         with self.assertRaisesRegex(ValueError, "must load after"):
             verifier.verify(self.ipa, self.kit, optimized=True)
 

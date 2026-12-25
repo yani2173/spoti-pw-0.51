@@ -14,7 +14,7 @@
 #import <QuartzCore/QuartzCore.h>
 #endif
 
-// An add-on for the verified official 1.2.0 kit, not a replacement spotifyglass.dylib.
+// An add-on for the verified official 1.3.0 kit, not a replacement spotifyglass.dylib.
 // Its SGRKaraokeView.startLink passes self and frameTick to the display link (see README.md).
 // The run loop retains the link and the link retains its target; this proxy holds the view weakly.
 @interface SGPerfDisplayTarget : NSObject
@@ -107,7 +107,7 @@ NSString *SGPerformanceLightModeStatus(void) {
     return @"Light · Cooling";
 }
 
-// 1.2.0 draws the shader around the tab bar and mini player with the same visualizer classes.
+// The core draws the shader around the tab bar and mini player with the same visualizer classes.
 // It stays on screen while lists scroll and the player opens, so freezing it there would show.
 static BOOL drawsBar(SGPerfDisplayTarget *proxy) {
     id ticker = proxy.target;
@@ -159,7 +159,7 @@ static void coverMovedToWindow(id view, SEL cmd) {
     if (NSThread.isMainThread) applyCoverState(view);
 }
 
-// Both showClip: and showClipAhead: end in this method in 1.2.0.
+// Both showClip: and showClipAhead: end in this method.
 static void showCoverClip(id view, SEL cmd, id clip, BOOL ahead) {
     if (NSThread.isMainThread) applyCoverState(view);
     sg_coverClip(view, cmd, clip, ahead);
@@ -482,7 +482,7 @@ void SGInstallPerformance(void) {
         installTrackingObserver();
         SGInstallLyricsTiming();
         SGInstallPerformanceSettings();
-        NSLog(@"[spoti-perf] 1.2.0: lyrics lifecycle and player-transition suspension installed");
+        NSLog(@"[spoti-perf] 1.3.0: lyrics lifecycle and player-transition suspension installed");
     });
 }
 

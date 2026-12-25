@@ -24,12 +24,12 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         CHECK(argc == 2);
         NSData *binary = [NSData dataWithContentsOfFile:@(argv[1])];
-        CHECK(binary.length > 0xdf0000);
+        CHECK(binary.length > 0x1180000);
         // Load original header/text/data, with zero-filled BSS, but do not execute
         // the iOS core on macOS. Objective-C selector relocation is simulated.
-        void *fixture = calloc(1, 0xe8c000);
+        void *fixture = calloc(1, 0x1354000);
         CHECK(fixture);
-        memcpy(fixture, binary.bytes, 0xdf0000);
+        memcpy(fixture, binary.bytes, 0x1180000);
         CHECK(verifiedImage(fixture));
         ((unsigned char *)fixture)[bytesReturn] ^= 1;
         CHECK(!verifiedImage(fixture));

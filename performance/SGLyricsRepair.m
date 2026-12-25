@@ -11,12 +11,12 @@
 #import <MediaPlayer/MediaPlayer.h>
 #endif
 
-// All offsets refer to the original, UUID-pinned 1.2.0 arm64 image, not Spotify.
+// All offsets refer to the original, UUID-pinned 1.3.0 arm64 image, not Spotify.
 static uintptr_t coreBase;
-static const uintptr_t bytesReturn = 0x73cfec, restoreReturn = 0x6ff0f0;
-static const uintptr_t selectorOffsets[] = {0xdafa70, 0xdb8b88};
-static const uintptr_t lockOffset = 0xe36f18, infoOffset = 0xe36f40, reportedOffset = 0xe36f60;
-static const uintptr_t elapsedOffset = 0x6ff384;
+static const uintptr_t bytesReturn = 0x81f178, restoreReturn = 0x7cad9c;
+static const uintptr_t selectorOffsets[] = {0x11391f8, 0x1143fc8};
+static const uintptr_t lockOffset = 0x11cbea8, infoOffset = 0x11cbed0, reportedOffset = 0x11cbef0;
+static const uintptr_t elapsedOffset = 0x7cb030;
 static double (*originalElapsed)(id, double, double);
 
 static const void *bytesForCaller(id receiver, const void *bytes, uintptr_t caller) {
@@ -47,7 +47,7 @@ static id restoreForCaller(id info, uintptr_t caller) {
     double now = CFAbsoluteTimeGetCurrent();
     if (!isfinite(reportedAt) || reportedAt <= 0 || reportedAt > now ||
         !isfinite([elapsed doubleValue]) || !isfinite([rate doubleValue])) return info;
-    // Reuse 1.2.0's own player-clock/seek/rate-aware computation, outside its lock.
+    // Reuse 1.3.0's own player-clock/seek/rate-aware computation, outside its lock.
     double current = originalElapsed(info, reportedAt, now);
     if (!isfinite(current) || current < 0) return info;
     NSMutableDictionary *updated = [info mutableCopy];
@@ -70,7 +70,7 @@ static void lyricsRestore(id self, SEL cmd, NSDictionary *info) {
 }
 
 static BOOL verifiedImage(const struct mach_header_64 *header) {
-    static const unsigned char uuid[] = {0x06,0x92,0xb3,0x86,0x32,0xf7,0x3a,0x7c,0xb6,0xc4,0x5b,0x1f,0x5d,0x5f,0x0c,0xce};
+    static const unsigned char uuid[] = {0x16,0x68,0x8e,0x95,0x87,0x7b,0x36,0x42,0xb5,0x8f,0xe1,0x5e,0xa4,0x65,0x72,0x60};
     if (!header || header->magic != MH_MAGIC_64 || header->cputype != CPU_TYPE_ARM64 ||
         header->sizeofcmds > 0x10000 || header->ncmds > 256) return NO;
     const unsigned char *base = (const void *)header, *p = base + sizeof(*header);
@@ -84,17 +84,17 @@ static BOOL verifiedImage(const struct mach_header_64 *header) {
             identity = memcmp(((const struct uuid_command *)lc)->uuid, uuid, sizeof(uuid)) == 0;
         if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof(struct segment_command_64)) {
             const struct segment_command_64 *s = (const void *)lc;
-            if (!strncmp(s->segname, "__TEXT", sizeof(s->segname)) && s->vmaddr == 0 && s->vmsize == 0xc3c000 &&
+            if (!strncmp(s->segname, "__TEXT", sizeof(s->segname)) && s->vmaddr == 0 && s->vmsize == 0xf84000 &&
                 s->initprot == (VM_PROT_READ | VM_PROT_EXECUTE)) text = YES;
-            if (!strncmp(s->segname, "__DATA", sizeof(s->segname)) && s->vmaddr == 0xd1c000 && s->vmsize == 0x170000 &&
+            if (!strncmp(s->segname, "__DATA", sizeof(s->segname)) && s->vmaddr == 0x1084000 && s->vmsize == 0x2d0000 &&
                 s->initprot == (VM_PROT_READ | VM_PROT_WRITE)) data = YES;
         }
         p += lc->cmdsize;
     }
     if (!identity || !text || !data || p != end) return NO;
     // BL bytes; LDRB; CMP '{'. The rebased pointer must ONLY feed this one-byte read.
-    static const unsigned char sniff[] = {0x86,0x5d,0x06,0x94,0x08,0x00,0x40,0x39,0x1f,0xed,0x01,0x71};
-    static const unsigned char restore[] = {0x5d,0xe6,0x07,0x94};
+    static const unsigned char sniff[] = {0xe3,0x00,0x09,0x94,0x08,0x00,0x40,0x39,0x1f,0xed,0x01,0x71};
+    static const unsigned char restore[] = {0xaa,0xff,0x0a,0x94};
     static const unsigned char helper[] = {0xff,0xc3,0x01,0xd1,0xeb,0x2b,0x01,0x6d,0xe9,0x23,0x02,0x6d,0xf8,0x5f,0x03,0xa9};
     return !memcmp(base + bytesReturn - 4, sniff, sizeof(sniff)) &&
            !memcmp(base + restoreReturn - 4, restore, sizeof(restore)) &&
@@ -104,7 +104,7 @@ static BOOL verifiedImage(const struct mach_header_64 *header) {
 static BOOL bindLyricsSelectors(const struct mach_header_64 *header) {
     if (!verifiedImage(header)) return NO;
     SEL old[] = {@selector(bytes), @selector(setNowPlayingInfo:)};
-    SEL replacement[] = {sel_registerName("sgp120_lyricsBytes"), sel_registerName("sgp120_lyricsSetNowPlayingInfo:")};
+    SEL replacement[] = {sel_registerName("sgp130_lyricsBytes"), sel_registerName("sgp130_lyricsSetNowPlayingInfo:")};
     Class targets[] = {NSObject.class, NSClassFromString(@"MPNowPlayingInfoCenter")};
     Method methods[] = {class_getInstanceMethod(NSData.class, old[0]),
         class_getInstanceMethod(targets[1], old[1])};
@@ -147,7 +147,7 @@ __attribute__((constructor)) static void installLyricsRepairs(void) {
         Dl_info image = {0};
         if (tick && dladdr((void *)method_getImplementation(tick), &image) &&
             bindLyricsSelectors(image.dli_fbase))
-            NSLog(@"[spoti-perf] 1.2.0: guarded lyrics parsing and progress restoration installed");
+            NSLog(@"[spoti-perf] 1.3.0: guarded lyrics parsing and progress restoration installed");
     }
 }
 #endif

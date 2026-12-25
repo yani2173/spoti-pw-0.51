@@ -3,8 +3,8 @@
 #import "SGPerfABI.h"
 #include <math.h>
 
-// Sung-word effects for the verified 1.2.0 karaoke word view (see README.md).
-// SGRKaraokeSweep.showTime: sends glowAt: with the song clock to every word of a shown line on
+// Sung-word effects for the verified 1.3.0 karaoke word view (see README.md).
+// SGRKaraokeSweep.showTime:out: sends glowAt: with the song clock to every word of a shown line on
 // each lyrics tick. This file only decides *when* a themed word is painted, emitting or restored;
 // it needs no timer, display link or view traversal of its own. Drawing is behind SGLyricEffectPainter.
 @protocol SGLyricEffectWord <NSObject>
@@ -26,6 +26,7 @@
 static SGLyricEffectPainter sg_painter;
 static void (*sg_glowAt)(id, SEL, double);
 static void (*sg_settle)(id, SEL);
+static void (*sg_sink)(id, SEL);
 static Ivar sg_wordIvar, sg_litIvar;
 static ptrdiff_t sg_glowOffset;
 static Class sg_wordClass;
@@ -138,13 +139,23 @@ static void glowAt(id view, SEL cmd, double time) {
     update(view, state, time, coreGlow(view) != before);
 }
 
-static void settle(id view, SEL cmd) {
-    sg_settle(view, cmd);
+static void lineStopped(id view) {
     if (!NSThread.isMainThread) return;
     // The line changed state or its ticks are about to stop: no new particles. Its themed text
     // stays with the line's own fade and is repainted or restored by the next tick's time.
     SGLyricEffectState *state = objc_getAssociatedObject(view, &sg_stateKey);
     if (state) quench(view, state);
+}
+
+static void settle(id view, SEL cmd) {
+    sg_settle(view, cmd);
+    lineStopped(view);
+}
+
+// A line that ends on screen lets its words sink back with a spring instead of settling them.
+static void sink(id view, SEL cmd) {
+    sg_sink(view, cmd);
+    lineStopped(view);
 }
 
 static void applyPolicy(void) {
@@ -182,9 +193,11 @@ void SGInstallLyricEffects(const SGLyricEffectPainter *painter) {
         SGPerformanceSetWordEffectsStatus(status);
         Class view = NSClassFromString(@"SGRKaraokeWordView");
         Class word = NSClassFromString(@"SGKaraokeWord");
-        SEL glow = sel_registerName("glowAt:"), settled = sel_registerName("settle");
+        SEL glow = sel_registerName("glowAt:"), settled = sel_registerName("settle"),
+            sinks = sel_registerName("sink");
         Ivar glowIvar;
         if (!SGPerfHasMethod(view, glow, 'v', "d") || !SGPerfHasMethod(view, settled, 'v', "") ||
+            !SGPerfHasMethod(view, sinks, 'v', "") ||
             !SGPerfHasMethod(word, sel_registerName("text"), '@', "") ||
             !SGPerfHasMethod(word, sel_registerName("start"), 'q', "") ||
             !SGPerfHasMethod(word, sel_registerName("end"), 'q', "") ||
@@ -200,6 +213,7 @@ void SGInstallLyricEffects(const SGLyricEffectPainter *painter) {
         sg_installed = YES;
         sg_glowAt = (void (*)(id, SEL, double))method_getImplementation(class_getInstanceMethod(view, glow));
         sg_settle = (void (*)(id, SEL))method_getImplementation(class_getInstanceMethod(view, settled));
+        sg_sink = (void (*)(id, SEL))method_getImplementation(class_getInstanceMethod(view, sinks));
         // Light mode and the saved preference are both known before a word can be painted.
         SGPerformanceSetLightModeObserver(lightModeChanged);
         [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil
@@ -215,5 +229,6 @@ void SGInstallLyricEffects(const SGLyricEffectPainter *painter) {
         }];
         SGPerfReplaceMethod(view, glow, (IMP)glowAt);
         SGPerfReplaceMethod(view, settled, (IMP)settle);
+        SGPerfReplaceMethod(view, sinks, (IMP)sink);
     });
 }

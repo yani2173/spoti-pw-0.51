@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify and prepare the official 1.2.0 kit for injection into a Spotify 9.2.4 IPA."""
+"""Verify and prepare the official 1.3.0 kit for injection into a Spotify 9.2.8 IPA."""
 import argparse
 import hashlib
 import io
@@ -15,10 +15,10 @@ from pathlib import Path, PurePosixPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sg_macho import dylib_loads, validate_decrypted_executable
 
-VERSION = "1.2.0"
-KIT_SHA256 = "b40cc2d6f1c08e2e8e74e65c714f29960c9fe5630f890c47ba4cb477d28932fe"
-OLD_ADDONS = {"SGPerformance050.dylib", "SGPerformance051.dylib"}
-ADDON = "SGPerformance120.dylib"
+VERSION = "1.3.0"
+KIT_SHA256 = "d79893ad48f82318141a09ca8e24c719e3468fbed5ffaf9c05ae917577e8c921"
+OLD_ADDONS = {"SGPerformance050.dylib", "SGPerformance051.dylib", "SGPerformance120.dylib"}
+ADDON = "SGPerformance130.dylib"
 # In the kit but in no load list: the core opens the one for the running iOS on its own.
 UNLOADED = {"SpotifyGlassAutoMix.dylib", "SpotifyGlassAutoMix26.dylib"}
 
@@ -27,7 +27,7 @@ def verify_download(path, expected=KIT_SHA256):
     with open(path, "rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     if digest != expected:
-        raise ValueError("Official kit checksum does not match the published 1.2.0 release")
+        raise ValueError("Official kit checksum does not match the published 1.3.0 release")
 
 
 def read_host(ipa):
@@ -120,7 +120,7 @@ def prepare(ipa, kit, destination):
     with zipfile.ZipFile(kit) as archive:
         manifest = json.loads(archive.read("kit.json"))
         if manifest.get("format") != 1 or manifest.get("version") != VERSION:
-            raise ValueError("Expected official kit format 1, version 1.2.0")
+            raise ValueError("Expected official kit format 1, version 1.3.0")
         supported = manifest.get("spotifyVersions", [manifest["spotify"]])
         if info.get("CFBundleShortVersionString") not in supported:
             raise ValueError(f"This release requires Spotify {' or '.join(supported)}; IPA has {info.get('CFBundleShortVersionString', 'unknown')}")

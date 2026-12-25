@@ -101,7 +101,8 @@ static void check(BOOL condition, const char *message) {
 @interface SGRPlayerAnimatedView : TestArtworkHost
 @property(nonatomic, strong) id clip;
 @property(nonatomic, copy) NSArray *leavingClips;
-@property(nonatomic) NSInteger cardFades;
+@property(nonatomic) NSInteger cardFades, dissolves;
+- (BOOL)dissolveTo:(id)clip;
 - (NSArray *)clips;
 - (void)fadeInCard:(id)clip generation:(uint64_t)revision;
 @property(nonatomic) uint64_t generation;
@@ -117,6 +118,7 @@ static void check(BOOL condition, const char *message) {
     if (self.shown) [self show:NO animated:animated];
     else [self dropLeaving];
 }
+- (BOOL)dissolveTo:(id)clip { (void)clip; self.dissolves++; return YES; }
 - (void)dropLeaving { self.drops++; self.leaving = 0; self.leavingClips = nil; }
 - (NSArray *)clips { return self.clip ? [(self.leavingClips ?: @[]) arrayByAddingObject:self.clip] : self.leavingClips; }
 - (void)fadeInCard:(SGRPlayerClip *)clip generation:(uint64_t)revision {
@@ -133,8 +135,8 @@ static void check(BOOL condition, const char *message) {
         [self fadeInCard:clip generation:revision];
         return;
     }
+    if (self.leaving && ![self dissolveTo:clip]) self.crossfades++;
     [self show:YES animated:YES];
-    if (self.leaving) self.crossfades++;
 }
 @end
 @interface SGRPlayerVisualizerHost : TestArtworkHost
@@ -204,6 +206,34 @@ int main(int argc, const char **argv) {
             puts("PASS: startup Light mode rendering");
             return 0;
         }
+        if ([mode isEqual:@"smooth-change"] || [mode isEqual:@"unsupported-change"]) {
+            BOOL smooth = [mode isEqual:@"smooth-change"];
+            if (!smooth) {
+                Method method = class_getInstanceMethod(SGRPlayerAnimatedView.class, @selector(clip));
+                class_replaceMethod(SGRPlayerAnimatedView.class, @selector(dissolveTo:), method_getImplementation(method), "@24@0:8@16");
+            }
+            SGInstallLightRendering(NO, NO, NO);
+            SGRPlayerAnimatedView *cover = [SGRPlayerAnimatedView new];
+            cover.clip = @"next";
+            cover.leaving = 1;
+            [cover fadeIn:cover.clip generation:cover.generation];
+            if (!smooth) {
+                check(cover.drops == 1 && !cover.leaving && cover.shown && !cover.animated, "without the core's change the short handoff stays");
+                puts("PASS: unsupported song change ABI");
+                return 0;
+            }
+            check(cover.dissolves == 1 && !cover.drops && cover.leaving == 1 && cover.shown && cover.animated,
+                  "Chroma's own song change, on by default, keeps the previous cover to move from");
+            SGApplyLightRendering(YES, NO, NO);
+            cover.clip = @"later";
+            cover.generation++;
+            [cover fadeIn:cover.clip generation:cover.generation];
+            check(cover.dissolves == 1 && cover.drops == 1 && !cover.shown && !cover.animated, "Light mode replaces covers without the change");
+            puts("PASS: smooth song changes");
+            return 0;
+        }
+        // "Better animations" turned off; registered, so nothing is saved for the other modes.
+        [NSUserDefaults.standardUserDefaults registerDefaults:@{ @"spotifyglass.redesign.player.songChange": @NO }];
         SGInstallLightRendering(NO, NO, NO);
         SGVisualizerView *active = view(YES), *paused = view(NO);
         [paused updateLink];
@@ -295,7 +325,7 @@ int main(int argc, const char **argv) {
         check(cover.leaving == 2 && cover.drops == 0 && cover.accepted == 0,
               "stale readiness callbacks cannot remove current artwork layers");
         [cover fadeIn:cover.clip generation:10];
-        check(!cover.leaving && cover.drops == 1 && cover.accepted == 1 && cover.crossfades == 0,
+        check(!cover.leaving && cover.drops == 1 && cover.accepted == 1 && cover.dissolves == 0,
               "a ready current clip drops old video layers before showing without a crossfade");
         SGApplyLightRendering(NO, NO, NO);
         [cover show:NO animated:YES];
@@ -310,7 +340,7 @@ int main(int argc, const char **argv) {
         [cover fadeIn:cover.clip generation:9];
         check(cover.leaving == 1, "normal mode also preserves layers for stale readiness");
         [cover fadeIn:cover.clip generation:10];
-        check(cover.leaving == 0 && cover.crossfades == 0 && cover.shown, "normal ready handoff shows new video without overlapping old players");
+        check(cover.leaving == 0 && cover.crossfades == 0 && cover.dissolves == 0 && cover.shown, "normal ready handoff shows new video without overlapping old players");
         [cover show:YES animated:YES];
         check(cover.animated, "handoff suppression does not leak into later presentation animations");
         cover.artwork = @"song A";

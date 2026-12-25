@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #import "../performance/SGLyricsTiming.h"
 #import "../performance/SGLyricsIndex.h"
+#include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -15,8 +16,11 @@ static void check(BOOL condition, const char *message) {
     NSUInteger _breakCount;
 }
 @property(nonatomic) NSInteger nativeQueries, builds;
+@property(nonatomic) double leaveAfter;
 @property(nonatomic, copy) NSArray *nextRows;
 - (void)timeLines;
+- (void)timeSpans;
+- (void)lookChanged;
 - (NSUInteger)sungAt:(double)time into:(int64_t *)active focus:(int64_t *)focus openBreak:(int64_t *)opened;
 @end
 @implementation SGTestTimingModel
@@ -33,9 +37,15 @@ static void check(BOOL condition, const char *message) {
     // Deliberately reuse the same memory and row count on subsequent tracks.
     _lines = self.nextRows;
     _breakCount = 0;
+    [self timeSpans];
+}
+- (void)lookChanged { [self timeSpans]; }
+- (void)timeSpans {
     for (NSUInteger i = 0; i < _lines.count; i++) {
         _spans[i].start = [_lines[i][0] longLongValue];
         _spans[i].end = [_lines[i][1] longLongValue];
+        _spans[i].in = (double)_spans[i].start;
+        _spans[i].out = self.leaveAfter > 0 ? (double)_spans[i].start + self.leaveAfter : INFINITY;
     }
 }
 - (NSUInteger)sungAt:(double)time into:(int64_t *)active focus:(int64_t *)focus openBreak:(int64_t *)opened {
@@ -87,6 +97,12 @@ int main(int argc, const char **argv) {
         view.nextRows = rows(100, 100000); [view timeLines];
         check(query(view, 500, &focus) == 0 && focus == -1, "same-address same-count rebuild invalidates old starts and ends");
         query(view, 101500, &focus); check(focus == 1, "new track lookup uses rebuilt buffers");
+        check(query(view, 101900, &focus) == 1 && focus == 1, "the latest line stays lit after its end");
+        view.leaveAfter = 600; [view lookChanged];
+        check(query(view, 101500, &focus) == 1 && focus == 1, "a line is lit before it leaves");
+        check(query(view, 101700, &focus) == 0 && focus == 1, "times rewritten in place by a new look replace the index");
+        view.leaveAfter = 0;
+        check(view.nativeQueries == 0, "a new look keeps using the index");
         view.nextRows = rows(20, 0); [view timeLines];
         query(view, 500, &focus);
         check(view.nativeQueries == 1 && focus == 999, "short lyrics retain the original implementation");

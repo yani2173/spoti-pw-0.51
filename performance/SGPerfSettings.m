@@ -8,7 +8,7 @@
 #import <UIKit/UIKit.h>
 #endif
 
-// Runtime interfaces verified in the official 1.2.0 binary. No older App/ source is linked.
+// Runtime interfaces verified in the official 1.3.0 binary. No older App/ source is linked.
 @protocol SGPerfSettingsRow <NSObject>
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *subtitle;

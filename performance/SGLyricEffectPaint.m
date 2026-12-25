@@ -6,7 +6,7 @@
 #include <math.h>
 
 // UIKit/Core Animation drawing for sung-word effects. Only public API is used here; the timing
-// policy and the verified 1.2.0 hooks are in SGLyricEffects.m. Nothing in this file runs per
+// policy and the verified 1.3.0 hooks are in SGLyricEffects.m. Nothing in this file runs per
 // frame: text is recolored once, and motes/motion are rendered by Core Animation.
 //
 // The look is deliberately quiet. A word keeps the lyric's white at its top and takes a soft

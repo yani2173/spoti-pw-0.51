@@ -31,13 +31,14 @@ class OfficialKitTests(unittest.TestCase):
         self.info = {
             "CFBundleIdentifier": "com.spotify.client",
             "CFBundleExecutable": "Spotify",
-            "CFBundleShortVersionString": "9.2.4",
-            "CFBundleVersion": "92400000",
+            "CFBundleShortVersionString": "9.2.8",
+            "CFBundleVersion": "92800000",
             "UIDesignRequiresCompatibility": True,
             "NSBonjourServices": ["_existing._tcp", "_spotify-connect._tcp"],
             "NSLocalNetworkUsageDescription": "Existing description",
         }
         self.extension = "PlugIns/SpotifyGlassLiveActivity.appex/Info.plist"
+        self.links = "PlugIns/SpotifyGlassLinks.appex/Info.plist"
         self.payload = {
             "files/Frameworks/spotifyglass.dylib": b"test dylib",
             "files/Frameworks/SpotifyGlassAppGroups.dylib": b"test shim",
@@ -48,15 +49,16 @@ class OfficialKitTests(unittest.TestCase):
                 "CFBundleShortVersionString": "HOST_SHORT_VERSION",
                 "CFBundleVersion": "HOST_VERSION",
             }),
+            "files/" + self.links: plistlib.dumps({"CFBundleIdentifier": "HOST_BUNDLE_ID.links"}),
         }
         self.manifest = {
-            "format": 1, "version": "1.2.0", "spotify": "9.2.4", "spotifyVersions": ["9.2.4"],
+            "format": 1, "version": "1.3.0", "spotify": "9.2.8", "spotifyVersions": ["9.2.8"],
             "infoPlist": {
                 "set": {"UIDesignRequiresCompatibility": False, "MusicHapticsSupported": True},
                 "union": {"NSBonjourServices": ["_spotify-connect._tcp", "_googlecast._tcp"]},
                 "default": {"NSLocalNetworkUsageDescription": "Default description"},
             },
-            "templates": [self.extension],
+            "templates": [self.extension, self.links],
             "integrity": {name: hashlib.sha256(body).hexdigest() for name, body in self.payload.items()},
         }
         self.write_ipa()
@@ -95,8 +97,10 @@ class OfficialKitTests(unittest.TestCase):
         self.prepare()
         extension = plistlib.loads((self.folder / "prepared/files" / self.extension).read_bytes())
         self.assertEqual(extension["CFBundleIdentifier"], "com.spotify.client.liveactivity")
-        self.assertEqual(extension["CFBundleShortVersionString"], "9.2.4")
-        self.assertEqual(extension["CFBundleVersion"], "92400000")
+        self.assertEqual(extension["CFBundleShortVersionString"], "9.2.8")
+        self.assertEqual(extension["CFBundleVersion"], "92800000")
+        links = plistlib.loads((self.folder / "prepared/files" / self.links).read_bytes())
+        self.assertEqual(links["CFBundleIdentifier"], "com.spotify.client.links")
         self.assertEqual((self.folder / "prepared/files/Frameworks/spotifyglass.dylib").read_bytes(), b"test dylib")
         self.assertEqual((self.folder / "prepared/files/Frameworks/spotifyglass.dylib").stat().st_mode & 0o777, 0o755)
 
@@ -108,15 +112,15 @@ class OfficialKitTests(unittest.TestCase):
         self.assertEqual(host["NSLocalNetworkUsageDescription"], "Default description")
 
     def test_other_spotify_versions_are_rejected(self):
-        for version in ("9.1.90", "9.2.0", "9.2.6"):
+        for version in ("9.1.90", "9.2.4", "9.2.10"):
             with self.subTest(version=version):
                 self.info["CFBundleShortVersionString"] = version
                 self.write_ipa()
-                with self.assertRaisesRegex(ValueError, "requires Spotify 9.2.4"):
+                with self.assertRaisesRegex(ValueError, "requires Spotify 9.2.8"):
                     self.prepare()
 
     def test_previous_performance_addon_is_rejected(self):
-        for name in ("SGPerformance050.dylib", "SGPerformance051.dylib", "SpotifyGlassAutoMix.dylib"):
+        for name in ("SGPerformance050.dylib", "SGPerformance051.dylib", "SGPerformance120.dylib", "SpotifyGlassAutoMix.dylib"):
             with self.subTest(name=name):
                 self.write_ipa({self.app + "Frameworks/" + name: b"old addon"})
                 with self.assertRaisesRegex(ValueError, "clean decrypted"):
@@ -128,12 +132,12 @@ class OfficialKitTests(unittest.TestCase):
             self.prepare()
 
     def test_existing_performance_addon_is_rejected(self):
-        self.write_ipa({self.app + "Frameworks/SGPerformance120.dylib": b"old addon"})
+        self.write_ipa({self.app + "Frameworks/SGPerformance130.dylib": b"old addon"})
         with self.assertRaisesRegex(ValueError, "clean decrypted"):
             self.prepare()
 
     def test_removed_mod_files_with_remaining_load_commands_are_rejected(self):
-        for path in ("@rpath/spotifyglass.dylib", "@executable_path/Frameworks/SGPerformance120.dylib", "@rpath/SGPerformance051.dylib"):
+        for path in ("@rpath/spotifyglass.dylib", "@executable_path/Frameworks/SGPerformance130.dylib", "@rpath/SGPerformance051.dylib"):
             with self.subTest(path=path):
                 self.write_ipa(binary=executable([dylib_command(path)]))
                 with self.assertRaisesRegex(ValueError, "clean decrypted"):
@@ -174,9 +178,9 @@ class OfficialKitTests(unittest.TestCase):
         self.assertFalse((self.folder / "prepared").exists())
 
     def test_another_release_is_rejected(self):
-        self.manifest["version"] = "1.2.1"
+        self.manifest["version"] = "1.2.0"
         self.write_kit()
-        with self.assertRaisesRegex(ValueError, "version 1.2.0"):
+        with self.assertRaisesRegex(ValueError, "version 1.3.0"):
             self.prepare()
 
     def test_automix_dylibs_are_copied_without_being_injected(self):
@@ -194,13 +198,13 @@ class OfficialKitTests(unittest.TestCase):
             archive.writestr("icons.json", json.dumps({"infoPlist": {"CFBundleIcons": {"CFBundleAlternateIcons": {"Glass": {}}}}}))
             archive.writestr("SGIconGlass@2x.png", b"icon")
         plain = pack.getvalue()
-        self.payload["icons/9.2.4.bin"] = subprocess.run(
+        self.payload["icons/9.2.8.bin"] = subprocess.run(
             ["openssl", "enc", "-aes-256-ctr", "-K", key.hex(), "-iv", iv], input=plain,
             stdout=subprocess.PIPE, check=True).stdout
-        self.payload["icons/9.2.4/Other.bin"] = b"a primary icon this builder does not use"
-        self.manifest["icons"] = [{"spotify": "9.2.4", "logo": hashlib.sha256(key).hexdigest(), "iv": iv,
+        self.payload["icons/9.2.8/Other.bin"] = b"a primary icon this builder does not use"
+        self.manifest["icons"] = [{"spotify": "9.2.8", "logo": hashlib.sha256(key).hexdigest(), "iv": iv,
                                    "sha256": "0" * 64 if damaged else hashlib.sha256(plain).hexdigest(),
-                                   "file": "icons/9.2.4.bin"}]
+                                   "file": "icons/9.2.8.bin"}]
         self.info["CFBundleIcons"] = {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}}
         self.write_kit()
         # A block that runs past the end and an unrelated one come before the logo.

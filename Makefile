@@ -1,4 +1,4 @@
-# Package the pinned official 1.2.0 kit. The only compiled source is our add-on.
+# Package the pinned official 1.3.0 kit. The only compiled source is our add-on.
 IPA ?= $(firstword $(wildcard ipa/*.ipa))
 .DEFAULT_GOAL := release-optimized
 
@@ -11,7 +11,7 @@ release-optimized:
 kit:
 	./scripts/fetch-official-kit.sh
 install: release-optimized
-	./scripts/install.sh out/spoti.pw-1.2.0-optimized.ipa
+	./scripts/install.sh out/spoti.pw-1.3.0-optimized.ipa
 log:
 	./scripts/dump-log.sh
 test:

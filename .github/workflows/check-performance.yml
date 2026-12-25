@@ -1,4 +1,4 @@
-name: Check 1.2.0 performance add-on
+name: Check 1.3.0 performance add-on
 on:
   push:
     branches: ['optimize/**']
@@ -17,8 +17,8 @@ jobs:
         run: python3 -m pip install unicorn==2.1.4
       - uses: actions/cache@v4
         with:
-          path: vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip
-          key: official-kit-${{ hashFiles('vendor/releases/1.2.0/SHA256SUMS') }}
+          path: vendor/releases/1.3.0/spoti.pw-1.3.0-kit.zip
+          key: official-kit-${{ hashFiles('vendor/releases/1.3.0/SHA256SUMS') }}
       - name: Get the official kit
         run: scripts/fetch-official-kit.sh
       - name: Packaging regression tests
@@ -48,6 +48,8 @@ jobs:
           out/light-rendering-tests unsupported-visualizer
           out/light-rendering-tests unsupported-artwork
           out/light-rendering-tests unsupported-card
+          out/light-rendering-tests smooth-change
+          out/light-rendering-tests unsupported-change
       - name: Test timing index lifecycle and fallback
         run: |
           xcrun clang -fobjc-arc -Wall -Wextra -Werror tests/lyrics-timing-main.m performance/SGLyricsTiming.m performance/SGLyricsIndex.c -framework Foundation -o out/lyrics-timing-tests
@@ -60,11 +62,11 @@ jobs:
           out/lyric-effects-tests disabled
           out/lyric-effects-tests light-mode
           out/lyric-effects-tests unsupported
-      - name: Test guarded 1.2.0 lyrics repairs
+      - name: Test guarded 1.3.0 lyrics repairs
         run: |
           python3 - <<'PYTHON'
           import zipfile
-          with zipfile.ZipFile('vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip') as kit:
+          with zipfile.ZipFile('vendor/releases/1.3.0/spoti.pw-1.3.0-kit.zip') as kit:
               names = [n for n in kit.namelist() if n.endswith('/spotifyglass.dylib')]
               assert len(names) == 1, names
               open('out/original-core.dylib', 'wb').write(kit.read(names[0]))
@@ -77,12 +79,12 @@ jobs:
         run: |
           brew install ldid
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4
-      - name: Package official and optimized 1.2.0
+      - name: Package official and optimized 1.3.0
         env:
-          SG_OFFICIAL_KIT: ${{ github.workspace }}/vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip
-          SG_PERFORMANCE_DYLIB: ${{ github.workspace }}/out/SGPerformance120.dylib
+          SG_OFFICIAL_KIT: ${{ github.workspace }}/vendor/releases/1.3.0/spoti.pw-1.3.0-kit.zip
+          SG_PERFORMANCE_DYLIB: ${{ github.workspace }}/out/SGPerformance130.dylib
         run: python3 -m unittest discover -s tests -v
       - uses: actions/upload-artifact@v5
         with:
-          name: SGPerformance120
-          path: out/SGPerformance120.dylib
+          name: SGPerformance130
+          path: out/SGPerformance130.dylib

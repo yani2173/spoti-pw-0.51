@@ -86,7 +86,7 @@ class OfficialPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             host = {"CFBundleIdentifier": "com.spotify.client", "CFBundleExecutable": "Spotify",
-                    "CFBundleShortVersionString": "9.2.4", "CFBundleVersion": "92400000",
+                    "CFBundleShortVersionString": "9.2.8", "CFBundleVersion": "92800000",
                     "CFBundleName": "Spotify", "MinimumOSVersion": "16.1"}
             modes = (False, True) if ADDON else (False,)
             for with_widget, optimized in itertools.product((True, False), modes):
@@ -115,11 +115,11 @@ class OfficialPipelineTests(unittest.TestCase):
                         for name in manifest["load"][0]["dylibs"]:
                             self.assertIn(name, loads)
                         if optimized:
-                            addon_path = "@rpath/SGPerformance120.dylib"
+                            addon_path = "@rpath/SGPerformance130.dylib"
                             self.assertEqual(loads.count(addon_path), 1)
                             self.assertLess(loads.index("@rpath/spotifyglass.dylib"), loads.index(addon_path))
                             _, before, _ = inspect(Path(ADDON).read_bytes())
-                            member = APP + "Frameworks/SGPerformance120.dylib"
+                            member = APP + "Frameworks/SGPerformance130.dylib"
                             _, after, signed = inspect(built.read(member))
                             self.assertEqual(after, before)
                             self.assertTrue(signed)
@@ -132,7 +132,8 @@ class OfficialPipelineTests(unittest.TestCase):
                         self.assertFalse([name for name in loads if "AutoMix" in name], "the core opens AutoMix by itself")
                         for member in ("Frameworks/spotifyglass.dylib", "Frameworks/SpotifyGlassAppGroups.dylib",
                                        "Frameworks/SpotifyGlassAutoMix.dylib", "Frameworks/SpotifyGlassAutoMix26.dylib",
-                                       "PlugIns/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity"):
+                                       "PlugIns/SpotifyGlassLiveActivity.appex/SpotifyGlassLiveActivity",
+                                       "PlugIns/SpotifyGlassLinks.appex/SpotifyGlassLinks"):
                             _, before, _ = inspect(kit.read("files/" + member))
                             _, after, signed = inspect(built.read(APP + member))
                             self.assertEqual(after, before)
@@ -147,6 +148,12 @@ class OfficialPipelineTests(unittest.TestCase):
                         self.assertEqual(extension["CFBundleIdentifier"], "com.spotify.client.liveactivity")
                         self.assertEqual(extension["CFBundleVersion"], host["CFBundleVersion"])
                         self.assertEqual(extension["CFBundleShortVersionString"], host["CFBundleShortVersionString"])
+                        links = plistlib.loads(built.read(APP + "PlugIns/SpotifyGlassLinks.appex/Info.plist"))
+                        self.assertEqual(links["CFBundleIdentifier"], "com.spotify.client.links")
+                        self.assertEqual(links["CFBundleVersion"], host["CFBundleVersion"])
+                        for name in ("manifest.json", "content.js"):
+                            name = "PlugIns/SpotifyGlassLinks.appex/" + name
+                            self.assertEqual(built.read(APP + name), kit.read("files/" + name))
                         intents = json.loads(built.read(APP + "Metadata.appintents/extract.actionsdata"))
                         ours = json.loads(kit.read("appintents/extract.actionsdata"))
                         self.assertEqual(intents["enums"], [{"identifier": "ExistingEnum"}] + ours["enums"])

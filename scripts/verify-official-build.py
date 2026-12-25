@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Verify that the built IPA retains the official 1.2.0 code and data sections."""
+"""Verify that the built IPA retains the official 1.3.0 code and data sections."""
 import importlib.util
 import json
 import plistlib
 import struct
 import sys
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sg_macho import dylib_loads, file_sections, validate_decrypted_executable
@@ -34,8 +34,8 @@ def verify(ipa, kit, optimized=False):
         if len(roots) != 1:
             raise ValueError("Built IPA must contain one main app")
         core = "Frameworks/spotifyglass.dylib"
-        if manifest["version"] != "1.2.0" or sections(built.read(roots[0] + core)) != sections(official.read("files/" + core)):
-            raise ValueError("The built IPA does not preserve the official 1.2.0 code/data")
+        if manifest["version"] != "1.3.0" or sections(built.read(roots[0] + core)) != sections(official.read("files/" + core)):
+            raise ValueError("The built IPA does not preserve the official 1.3.0 code/data")
         # The core's companions too: the App Group shim and the AutoMix dylibs it opens on its own.
         for name in official.namelist():
             if name.startswith("files/Frameworks/") and name.endswith(".dylib") and name != "files/" + core:
@@ -44,7 +44,15 @@ def verify(ipa, kit, optimized=False):
                     raise ValueError(f"Built IPA is missing {name.removeprefix('files/')}")
                 if sections(built.read(member)) != sections(official.read(name)):
                     raise ValueError(f"The built IPA does not preserve the official {name.removeprefix('files/')}")
-        if optimized and roots[0] + "Frameworks/SGPerformance120.dylib" not in built.namelist():
+            # Its app extensions: the Live Activity and Safari's Open in Chroma.
+            path = PurePosixPath(name)
+            if name.startswith("files/PlugIns/") and path.parent.suffix == ".appex" and path.name == path.parent.stem:
+                member = roots[0] + name.removeprefix("files/")
+                if member not in built.namelist():
+                    raise ValueError(f"Built IPA is missing {name.removeprefix('files/')}")
+                if sections(built.read(member)) != sections(official.read(name)):
+                    raise ValueError(f"The built IPA does not preserve the official {name.removeprefix('files/')}")
+        if optimized and roots[0] + "Frameworks/SGPerformance130.dylib" not in built.namelist():
             raise ValueError("Optimized build is missing its performance add-on")
         info = plistlib.loads(built.read(roots[0] + "Info.plist"))
         executable = info.get("CFBundleExecutable", "")
@@ -54,7 +62,7 @@ def verify(ipa, kit, optimized=False):
         validate_decrypted_executable(main)
         required = ["@rpath/SpotifyGlassAppGroups.dylib", "@rpath/spotifyglass.dylib"]
         if optimized:
-            required.append("@rpath/SGPerformance120.dylib")
+            required.append("@rpath/SGPerformance130.dylib")
         for path in required:
             if roots[0] + "Frameworks/" + path.removeprefix("@rpath/") not in built.namelist():
                 raise ValueError(f"Built IPA is missing {path}")
@@ -62,7 +70,7 @@ def verify(ipa, kit, optimized=False):
             if any(path not in loads for path in required):
                 raise ValueError("Built IPA does not load all required mod dylibs")
             if optimized and loads.index(required[1]) >= loads.index(required[2]):
-                raise ValueError("Performance add-on must load after the original 1.2.0 core")
+                raise ValueError("Performance add-on must load after the original 1.3.0 core")
 
 
 if __name__ == "__main__":
@@ -72,6 +80,6 @@ if __name__ == "__main__":
         spec.loader.exec_module(kit_module)
         kit_module.verify_download(sys.argv[2])
         verify(sys.argv[1], sys.argv[2], len(sys.argv) > 3 and sys.argv[3] == "1")
-        print("Verified: original 1.2.0 code/data sections preserved")
+        print("Verified: original 1.3.0 code/data sections preserved")
     except (OSError, ValueError, KeyError, struct.error, zipfile.BadZipFile) as error:
         sys.exit(str(error))

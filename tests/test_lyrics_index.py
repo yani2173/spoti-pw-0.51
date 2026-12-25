@@ -25,10 +25,18 @@ except ImportError:
     Uc = None
 
 ROOT = Path(__file__).resolve().parents[1]
-KIT = Path(os.environ.get("SG_OFFICIAL_KIT") or ROOT / "vendor/releases/1.2.0/spoti.pw-1.2.0-kit.zip")
+KIT = Path(os.environ.get("SG_OFFICIAL_KIT") or ROOT / "vendor/releases/1.3.0/spoti.pw-1.3.0-kit.zip")
 
 class Span(C.Structure):
-    _fields_ = [("start", C.c_int64), ("end", C.c_int64)]
+    _fields_ = [("start", C.c_int64), ("end", C.c_int64), ("lead", C.c_double), ("arrives", C.c_double), ("leaves", C.c_double)]
+
+def timed(rows):
+    """Lines as the core times them without a scroll ahead: in at the start (never earlier than before), no out."""
+    result, latest = [], -math.inf
+    for row in rows:
+        latest = max(latest, float(row[0]))
+        result.append((*row, 0.0, latest, math.inf))
+    return result
 
 class Break(C.Structure):
     _fields_ = [("start", C.c_int64), ("end", C.c_int64), ("line", C.c_int64)]
@@ -51,10 +59,10 @@ class LyricsIndexTests(unittest.TestCase):
         with zipfile.ZipFile(KIT) as kit:
             names = [n for n in kit.namelist() if n.endswith("/spotifyglass.dylib")]
             core = kit.read(names[0])
-        assert hashlib.sha256(core).hexdigest() == "73dfc87e3660b0194096456c0666ded34db9271ff6cd07b37756e117b1974d9c"
+        assert hashlib.sha256(core).hexdigest() == "597068a7cbf3268eb876d011884947c972cd0c61cc4b425631f10c54e6d63198"
         cls.cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
-        cls.base = 0x1000000
-        cls.cpu.mem_map(cls.base, 0xF40000)
+        cls.base = 0x4000000
+        cls.cpu.mem_map(cls.base, 0x1410000)
         off = 32
         for _ in range(struct.unpack_from("<I", core, 16)[0]):
             command, size = struct.unpack_from("<II", core, off)
@@ -67,13 +75,15 @@ class LyricsIndexTests(unittest.TestCase):
         def count_stub(cpu, address, size, context):
             cpu.reg_write(UC_ARM64_REG_X0, cls.current_count)
             cpu.reg_write(UC_ARM64_REG_PC, cpu.reg_read(UC_ARM64_REG_X30))
-        cls.cpu.hook_add(UC_HOOK_CODE, count_stub, begin=cls.base + 0x8d7260, end=cls.base + 0x8d7260)
+        cls.cpu.hook_add(UC_HOOK_CODE, count_stub, begin=cls.base + 0xa62940, end=cls.base + 0xa62940)
 
     @classmethod
     def tearDownClass(cls):
         cls.folder.cleanup()
 
     def compare(self, spans, breaks, times):
+        if len(spans[0]) == 2:
+            spans = timed(spans)
         rows = (Span * len(spans))(*(Span(*row) for row in spans))
         gaps = (Break * len(breaks))(*(Break(*row) for row in breaks))
         index = self.lib.SGTimeIndexCreate(rows, len(spans))
@@ -83,18 +93,18 @@ class LyricsIndexTests(unittest.TestCase):
             if breaks:
                 self.cpu.mem_write(0x2300000, bytes(gaps))
             # Original non-fragile ivar offset table identifies these fields.
-            self.cpu.mem_write(0x2100000 + 104, struct.pack("<Q", 0x2100800)) # _lines
-            self.cpu.mem_write(0x2100000 + 192, struct.pack("<Q", 0x2200000)) # _spans
-            self.cpu.mem_write(0x2100000 + 200, struct.pack("<Q", 0x2300000)) # _breaks
-            self.cpu.mem_write(0x2100000 + 208, struct.pack("<Q", len(breaks)))
+            self.cpu.mem_write(0x2100000 + 128, struct.pack("<Q", 0x2100800)) # _lines
+            self.cpu.mem_write(0x2100000 + 224, struct.pack("<Q", 0x2200000)) # _spans
+            self.cpu.mem_write(0x2100000 + 232, struct.pack("<Q", 0x2300000)) # _breaks
+            self.cpu.mem_write(0x2100000 + 240, struct.pack("<Q", len(breaks)))
             type(self).current_count = len(spans)
             for time in times:
                 self.cpu.mem_write(0x2400000, bytes(80))
-                for reg, value in [(UC_ARM64_REG_X0, 0x2100000), (UC_ARM64_REG_X2, 0x2400000), (UC_ARM64_REG_X3, 0x2400030), (UC_ARM64_REG_X4, 0x2400038), (UC_ARM64_REG_SP, 0x200ff00), (UC_ARM64_REG_X30, self.base + 0xF30000)]:
+                for reg, value in [(UC_ARM64_REG_X0, 0x2100000), (UC_ARM64_REG_X2, 0x2400000), (UC_ARM64_REG_X3, 0x2400030), (UC_ARM64_REG_X4, 0x2400038), (UC_ARM64_REG_SP, 0x200ff00), (UC_ARM64_REG_X30, self.base + 0x1408000)]:
                     self.cpu.reg_write(reg, value)
                 self.cpu.reg_write(UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", time))[0])
-                self.cpu.emu_start(self.base + 0x35b2f4, self.base + 0xF30000, count=2000000)
-                self.assertEqual(self.cpu.reg_read(UC_ARM64_REG_PC), self.base + 0xF30000)
+                self.cpu.emu_start(self.base + 0x3ea320, self.base + 0x1408000, count=2000000)
+                self.assertEqual(self.cpu.reg_read(UC_ARM64_REG_PC), self.base + 0x1408000)
                 count = self.cpu.reg_read(UC_ARM64_REG_X0)
                 self.assertLessEqual(count, 6)
                 original = (struct.unpack("<6q", self.cpu.mem_read(0x2400000, 48))[:count], *struct.unpack("<qq", self.cpu.mem_read(0x2400030, 16)))
@@ -109,7 +119,7 @@ class LyricsIndexTests(unittest.TestCase):
         for count in [1, 2, 31, 32, 129, 1000]:
             rows = [(i * 1200, i * 1200 + 800) for i in range(count)]
             times = [-1, 0, 0.5, 799, 800, 1199, 1200, count * 1200, 0, -2000]
-            self.compare(rows, [(300, 1100, 0), (500, 2000, 1)], times)
+            self.compare(rows, [(300, 1100, 0), (500, 2000, min(1, count - 1))], times)
             self.compare([(i, 100000) for i in range(count)], [], [0, count, 99999, 100000, 100001])
 
     def test_randomized_overlaps_breaks_and_backward_seeks(self):
@@ -117,10 +127,26 @@ class LyricsIndexTests(unittest.TestCase):
         for _ in range(40):
             starts = sorted(rng.randint(-2000, 300000) for _ in range(rng.randint(32, 800)))
             rows = [(start, start + rng.randint(-500, 80000)) for start in starts]
-            gaps = [(start, start + rng.randint(0, 20000), rng.randint(-1, len(rows) - 1)) for start in rng.sample(starts, 12)]
+            gaps = [(start, start + rng.randint(0, 20000), rng.randint(0, len(rows) - 1)) for start in rng.sample(starts, 12)]
             times = [rng.uniform(-5000, 350000) for _ in range(50)]
             times += [float(value) + delta for start, end in rows[:4] for value in (start, end) for delta in (-0.01, 0, 0.01)]
-            times += [float(end) + delta for _, end, _ in gaps for delta in (-500.01, -500, -499.99, 0)]
+            times += [float(start) + delta for start, _, _ in gaps for delta in (-500.01, -500, -499.99, 0)]
+            self.compare(rows, gaps, times)
+
+    def test_lines_that_arrive_early_and_leave(self):
+        rng = random.Random(130)
+        for _ in range(40):
+            starts = sorted(rng.randint(0, 300000) for _ in range(rng.randint(32, 600)))
+            rows, arrives = [], -math.inf
+            for start in starts:
+                lead = rng.choice([0.0, rng.uniform(0, 900)])
+                arrives = max(arrives, start - lead)
+                end = start + rng.randint(-200, 30000)
+                rows.append((start, end, lead, arrives, rng.choice([math.inf, -math.inf, float(end), end + rng.uniform(-4000, 4000)])))
+            gaps = [(rng.choice([-5, 0, start]), start + 7000, rng.randint(0, len(rows) - 1)) for start in rng.sample(starts, 8)]
+            times = [rng.uniform(-2000, 350000) for _ in range(40)]
+            times += [value + delta for row in rng.sample(rows, 8) for value in (float(row[1]), row[3], row[4])
+                      if math.isfinite(value) for delta in (-0.01, 0, 0.01)]
             self.compare(rows, gaps, times)
 
     def test_large_integer_rounding_and_duplicate_starts(self):
@@ -129,15 +155,20 @@ class LyricsIndexTests(unittest.TestCase):
             self.compare(rows, [], [float(origin) + offset for offset in [-1024, -1, 0, 1, 10, 50, 1024]])
 
     def test_invalid_or_unbounded_index_is_rejected(self):
-        rows = (Span * 2)(Span(100, 200), Span(0, 50))
+        rows = (Span * 2)(*(Span(*row) for row in timed([(100, 200)]) + timed([(0, 50)])))
         self.assertFalse(self.lib.SGTimeIndexCreate(rows, 2))
         self.assertFalse(self.lib.SGTimeIndexCreate(rows, 16385))
         self.assertFalse(self.lib.SGTimeIndexCreate(None, 0))
-        valid = (Span * 1)(Span(0, 100))
+        for broken in [(0, 100, 0, math.nan, math.inf), (0, 100, 0, 0, math.nan)]:
+            self.assertFalse(self.lib.SGTimeIndexCreate((Span * 1)(Span(*broken)), 1))
+        valid = (Span * 1)(*(Span(*row) for row in timed([(0, 100)])))
         index = self.lib.SGTimeIndexCreate(valid, 1)
         try:
             active = (C.c_int64 * 6)()
             count, focus, opened = C.c_size_t(), C.c_int64(), C.c_int64()
+            for line in [-1, 1]:
+                outside = (Break * 1)(Break(0, 100, line))
+                self.assertFalse(self.lib.SGTimeIndexQuery(index, 5, outside, 1, active, C.byref(count), C.byref(focus), C.byref(opened)))
             for time in [math.nan, math.inf, -math.inf]:
                 self.assertFalse(self.lib.SGTimeIndexQuery(index, time, None, 0, active, C.byref(count), C.byref(focus), C.byref(opened)))
         finally:

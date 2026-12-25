@@ -13,7 +13,7 @@
 @implementation SGLightVisualizerState
 @end
 
-// 1.2.0 plays square covers inside Spotify's own artwork card instead of in the cover view.
+// The core plays square covers inside Spotify's own artwork card instead of in the cover view.
 @interface SGCardCover : NSObject
 @property(nonatomic, weak) id waitingClip;
 @property(nonatomic) uint64_t waitingRevision;
@@ -35,6 +35,8 @@ static NSHashTable *artworkHosts;
 static NSHashTable *cardCovers;
 static Class visualizerClass;
 static BOOL knowsBars;
+// Chroma's "Better animations": the core moves from one song's cover to the next itself.
+static BOOL smoothSongChange;
 static char visualizerKey;
 static char visibilityKey;
 static char readyHandoffKey;
@@ -317,6 +319,11 @@ void SGInstallLightRendering(BOOL lightMode, BOOL inactive, BOOL interactionBusy
             SGPerfReplaceMethod(cover, sel_registerName("dimFrom:animated:"), wrapper);
         }
         installCardCovers(cover);
+        // That move needs the previous cover's layers, so it keeps them outside Light mode. The core
+        // also reads this setting once, at launch; without a saved value it is on.
+        id songChange = [NSUserDefaults.standardUserDefaults objectForKey:@"spotifyglass.redesign.player.songChange"];
+        smoothSongChange = SGPerfHasMethod(cover, sel_registerName("dissolveTo:"), 'B', "@") &&
+            (![songChange respondsToSelector:@selector(boolValue)] || [songChange boolValue]);
         // Ready callbacks carry a generation. Only the current, ready replacement may
         // drop old video layers; a stale callback must retain the core's no-op behavior.
         Ivar generation = class_getInstanceVariable(cover, "_generation");
@@ -327,7 +334,7 @@ void SGInstallLightRendering(BOOL lightMode, BOOL inactive, BOOL interactionBusy
             void (*original)(id, SEL, id, uint64_t) = (void *)method_getImplementation(class_getInstanceMethod(cover, sel_registerName("fadeIn:generation:")));
             IMP wrapper = imp_implementationWithBlock(^(id view, id clip, uint64_t revision) {
                 // A card clip crossfades in the artwork card and retires the old clips by itself.
-                BOOL handoff = NSThread.isMainThread && clip && !flagFrom(clip, "card") &&
+                BOOL handoff = NSThread.isMainThread && (light || !smoothSongChange) && clip && !flagFrom(clip, "card") &&
                     ((id (*)(id, SEL))objc_msgSend)(view, sel_registerName("clip")) == clip &&
                     [[view valueForKey:@"generation"] unsignedLongLongValue] == revision;
                 id previousHandoff = handoff ? objc_getAssociatedObject(view, &readyHandoffKey) : nil;

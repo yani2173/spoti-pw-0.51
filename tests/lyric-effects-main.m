@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Stand-ins with the ivar and method ABI verified in the pinned 1.2.0 core. The recording
+// Stand-ins with the ivar and method ABI verified in the pinned 1.3.0 core. The recording
 // painter replaces UIKit drawing: these tests cover timing, policy and restoration only.
 static void check(BOOL condition, const char *message) {
     if (!condition) { fprintf(stderr, "FAIL: %s\n", message); exit(1); }
@@ -30,11 +30,12 @@ static void check(BOOL condition, const char *message) {
     UIView *_lit;
     double _glow;
 }
-@property (nonatomic) NSInteger nativeGlows, nativeSettles;
+@property (nonatomic) NSInteger nativeGlows, nativeSettles, nativeSinks;
 @property (nonatomic) double coreGlow;
 - (instancetype)initWithText:(NSString *)text start:(long long)start end:(long long)end;
 - (void)glowAt:(double)time;
 - (void)settle;
+- (void)sink;
 - (UIView *)litView;
 @end
 @implementation SGTestWordModel
@@ -54,6 +55,7 @@ static void check(BOOL condition, const char *message) {
     _glow = self.coreGlow; // Like the core, cache the strength it last applied.
 }
 - (void)settle { self.nativeSettles++; }
+- (void)sink { self.nativeSinks++; }
 - (UIView *)litView { return _lit; }
 @end
 @interface SGRKaraokeWordView : SGTestWordModel
@@ -147,7 +149,8 @@ int main(int argc, const char **argv) {
         SGRKaraokeWordView *plain = [[SGRKaraokeWordView alloc] initWithText:@"the" start:1000 end:2000];
         for (double time = 0; time < 3000; time += 100) [plain glowAt:time];
         [plain settle];
-        check(plain.nativeGlows == 30 && plain.nativeSettles == 1 && !paints && !emits && !glows && !quenches,
+        [plain sink];
+        check(plain.nativeGlows == 30 && plain.nativeSettles == 1 && plain.nativeSinks == 1 && !paints && !emits && !glows && !quenches,
               "unthemed words only reach the original methods");
         check(statusIs(@"On \u00b7 1 words seen, 0 matched, 0 shown"), "the status counts words that reached the hook");
 
@@ -215,6 +218,7 @@ int main(int argc, const char **argv) {
             SGRKaraokeWordView *worker = [[SGRKaraokeWordView alloc] initWithText:@"fire" start:1000 end:2000];
             [worker glowAt:1500];
             [worker settle];
+            [worker sink];
             dispatch_semaphore_signal(done);
         });
         dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
@@ -227,6 +231,11 @@ int main(int argc, const char **argv) {
         SGRKaraokeWordView *unsynced = [[SGRKaraokeWordView alloc] initWithText:@"love" start:5000 end:5000];
         [unsynced glowAt:5100];
         check(paints == 5 && paintedTheme == SGLyricThemeLove && emits == 4, "a word without a usable span still gets a short effect");
+
+        [unsynced sink];
+        check(unsynced.nativeSinks == 1 && quenches == 4 && unpaints == 3, "a line that ends on screen stops particles too");
+        [unsynced sink];
+        check(quenches == 4, "a repeated sink has nothing left to stop");
 
         __weak SGRKaraokeWordView *released;
         @autoreleasepool {

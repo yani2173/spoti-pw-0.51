@@ -17,6 +17,7 @@ static ptrdiff_t spansOffset, breaksOffset, breakCountOffset;
 static Ivar linesIvar;
 static NSUInteger (*originalQuery)(id, SEL, double, int64_t *, int64_t *, int64_t *);
 static void (*originalRebuild)(id, SEL);
+static void (*originalRetime)(id, SEL);
 
 static void timeLines(id view, SEL cmd) {
     // Clear before the core frees/reallocates its buffers, even when malloc reuses
@@ -25,10 +26,16 @@ static void timeLines(id view, SEL cmd) {
     originalRebuild(view, cmd);
 }
 
+static void timeSpans(id view, SEL cmd) {
+    // A change of the lyrics look rewrites every span in place, without timeLines.
+    objc_setAssociatedObject(view, &timingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    originalRetime(view, cmd);
+}
+
 static NSUInteger sungAt(id view, SEL cmd, double time, int64_t *active, int64_t *focus, int64_t *openBreak) {
     if (!NSThread.isMainThread || !isfinite(time)) return originalQuery(view, cmd, time, active, focus, openBreak);
     const char *bytes = (__bridge const void *)view;
-    // 1.2.0 counts the drawn lines, not `_kept`, which now holds other lines.
+    // The core counts the drawn lines, not `_kept`, which holds other lines.
     id lines = object_getIvar(view, linesIvar);
     if (![lines isKindOfClass:NSArray.class]) return originalQuery(view, cmd, time, active, focus, openBreak);
     NSUInteger count = [lines count];
@@ -61,7 +68,8 @@ void SGInstallLyricsTiming(void) {
         Class cls = NSClassFromString(@"SGRKaraokeView");
         SEL query = sel_registerName("sungAt:into:focus:openBreak:");
         if (!SGPerfHasMethod(cls, query, 'Q', "d^^^") ||
-            !SGPerfHasMethod(cls, sel_registerName("timeLines"), 'v', "")) return;
+            !SGPerfHasMethod(cls, sel_registerName("timeLines"), 'v', "") ||
+            !SGPerfHasMethod(cls, sel_registerName("timeSpans"), 'v', "")) return;
         Method method = class_getInstanceMethod(cls, query);
         for (unsigned int i = 3; i < 6; i++) {
             char type[32] = {0};
@@ -69,7 +77,7 @@ void SGInstallLyricsTiming(void) {
             if (strcmp(type, "^q")) return;
         }
         const char *names[] = {"_spans", "_lines", "_breaks", "_breakCount"};
-        const char *types[] = {"^{?=qq}", "@\"NSArray\"", "^{?=qqq}", "Q"};
+        const char *types[] = {"^{?=qqddd}", "@\"NSArray\"", "^{?=qqq}", "Q"};
         ptrdiff_t ignored;
         ptrdiff_t *offsets[] = {&spansOffset, &ignored, &breaksOffset, &breakCountOffset};
         for (unsigned int i = 0; i < 4; i++) {
@@ -80,6 +88,8 @@ void SGInstallLyricsTiming(void) {
         linesIvar = class_getInstanceVariable(cls, "_lines");
         originalQuery = (void *)method_getImplementation(method);
         originalRebuild = (void *)method_getImplementation(class_getInstanceMethod(cls, sel_registerName("timeLines")));
+        originalRetime = (void *)method_getImplementation(class_getInstanceMethod(cls, sel_registerName("timeSpans")));
+        SGPerfReplaceMethod(cls, sel_registerName("timeSpans"), (IMP)timeSpans);
         SGPerfReplaceMethod(cls, query, (IMP)sungAt);
         SGPerfReplaceMethod(cls, sel_registerName("timeLines"), (IMP)timeLines);
     });

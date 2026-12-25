@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       ipa_url:
-        description: "Direct link to a clean decrypted Spotify 9.2.4 IPA"
+        description: "Direct link to a clean decrypted Spotify 9.2.8 IPA"
         required: true
         type: string
       build_mode:
-        description: "Actual 1.2.0 with the performance add-on, or the unchanged official build"
-        default: optimized-1.2.0
+        description: "Actual 1.3.0 with the performance add-on, or the unchanged official build"
+        default: optimized-1.3.0
         type: choice
-        options: [optimized-1.2.0, official-1.2.0]
+        options: [optimized-1.3.0, official-1.3.0]
       upload_method:
         description: "Where to put the result"
         default: artifacts
@@ -34,7 +34,7 @@ jobs:
           python-version: '3.12'
 
       - uses: maxim-lobanov/setup-xcode@v1
-        if: inputs.build_mode != 'official-1.2.0'
+        if: inputs.build_mode != 'official-1.3.0'
         with:
           xcode-version: latest-stable
 
@@ -54,12 +54,12 @@ jobs:
           curl -fsSL --retry 3 --max-time 120 "$IPA_URL" -o ipa/spotify.ipa
           case "$(file --mime-type -b ipa/spotify.ipa)" in application/zip|application/x-ios-app) ;; *) echo "::error::Not an IPA"; exit 1 ;; esac
 
-      - name: Build official 1.2.0
-        if: inputs.build_mode == 'official-1.2.0'
+      - name: Build official 1.3.0
+        if: inputs.build_mode == 'official-1.3.0'
         run: make release-official
 
-      - name: Build 1.2.0 with performance add-on
-        if: inputs.build_mode != 'official-1.2.0'
+      - name: Build 1.3.0 with performance add-on
+        if: inputs.build_mode != 'official-1.3.0'
         run: make release-optimized
 
       - uses: actions/upload-artifact@v5

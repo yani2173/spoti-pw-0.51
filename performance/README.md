@@ -1,30 +1,34 @@
-# Performance add-on for the actual 1.2.0 release (Chroma)
+# Performance add-on for the actual 1.3.0 release (Chroma)
 
-The build uses the original official kit, verified by the published SHA-256:
-`b40cc2d6f1c08e2e8e74e65c714f29960c9fe5630f890c47ba4cb477d28932fe`.
-`SGPerformance120.dylib` is injected alongside it. After signing, the builder compares every
+The build uses the original official kit, verified by its pinned SHA-256:
+`d79893ad48f82318141a09ca8e24c719e3468fbed5ffaf9c05ae917577e8c921`.
+`SGPerformance130.dylib` is injected alongside it. After signing, the builder compares every
 Mach-O code/data section of `spotifyglass.dylib` with the original kit and fails on a difference.
-The kit supports Spotify 9.2.4 only. Upstream publishes the kit but not the source of this release,
-so everything below was read from the compiled 1.2.0 core. The kit is over GitHub's file size limit:
-`scripts/fetch-official-kit.sh` downloads it once and checks it instead of the repository carrying it.
+The kit supports Spotify 9.2.8 only. Upstream publishes the kit but not the source of this release,
+so everything below was read from the compiled 1.3.0 core. The kit is published only on
+chroma.pw and is not ours to pass on: `scripts/fetch-official-kit.sh` downloads it once and checks it instead
+of the repository carrying it.
 
-## What changed from the 0.51.0 add-on
+## What changed from the 1.2.0 add-on
 
-Every hooked class was compared between the two cores. Most signatures and behavior are the same;
+Every hooked class was compared between the two cores. The other signatures and behavior are the same;
 these differ:
 
-- The lyrics link calls `frameTick`, not `tick`. The proxy recognizes and forwards `frameTick`.
-- `showClip:` and the new `showClipAhead:` both end in `showClip:ahead:`, which is hooked instead.
-- `setColor:animated:` became `setColor:duration:`; Light mode passes a duration of 0.
-- Square covers can now play inside Spotify's own artwork card. See **Covers in the artwork card**.
-- `SGVisualizerView` also draws the shader around the tab bar. See **The tab bar shader**.
-- Line timing counts `_lines`; `_kept` still exists but holds something else.
-- The settings root page is a class of its own, `SGRootPage`, with a translated title.
-- 1.2.0 checks the types in lyrics JSON itself, so the add-on's JSON repair was removed.
-  The whitespace and lock-screen progress repairs are still needed and were pinned again.
+- Line timing is a new rule. Spans grew from two to five fields, a line now comes in and leaves at times of
+  its own, and `timeSpans` rewrites them in place when the lyrics look changes. See **Indexed lyric timing**.
+- `SGRKaraokeSweep.showTime:` became `showTime:out:`, and a line that ends on screen sends its words `sink`
+  instead of `settle`. Both now stop a themed word's particles.
+- The core has a song change of its own, **Better animations**, on by default. The add-on's shorter video
+  handoff would have hidden it, so it now applies only in Light mode or with that setting off. See
+  **Song handoffs in normal mode**.
+- The whitespace and lock-screen progress repairs are still needed: both paths are unchanged in the
+  new core. Their addresses and fingerprints were pinned again.
+- The kit has a second app extension, `SpotifyGlassLinks.appex` (Open in Chroma for Safari). The builder
+  injects it, fills in the host's identity and compares its code after signing.
 
-Light mode does not cover every new effect of 1.2.0: the shader behind the full-screen lyrics, the CD,
-the ambient background and covers on Home and in Search keep their own upstream settings.
+Light mode does not cover every Chroma effect: the shader behind the full-screen lyrics, the CD, the
+ambient background, covers on Home and in Search, and the song-change animations of titles, colors and
+the mini player keep their own upstream settings. Chroma's **Light theme** is unrelated to it.
 
 ## Preserved lifecycle fixes
 
@@ -55,15 +59,15 @@ drag can outlast that duration. A ten-second generation-checked recovery protect
 end event, and app deactivation clears an interrupted transition. Other display-link targets pass
 through Apple's original implementation. Runtime signature guards skip unsupported GPU tickers.
 
-## Verified ABI in the original 1.2.0 binary
+## Verified ABI in the original 1.3.0 binary
 
-- `SGRKaraokeView.startLink`: `0x354438`; `0x3544bc` passes self as factory target with the callback
-  selector `frameTick` (loaded at `0x3544b4`), and the link is stored in `_link`. `frameTick`
-  (`0x35b384`, `v16@0:8`) calls `tick` and then draws the lyrics shader.
-- `SGRWarpLayer.updateLink`: `0x2dba98`; it creates a transient `SGRWarpTicker`, gives it a weak
-  layer, then `0x2dbaf8` passes it as target. The link is its only persistent strong owner.
-- `SGVisualizerView.updateLink`: `0x885da4`; `0x885fc4`–`0x885fd4` passes its `_ticker` as target.
-- `SGRWarpTicker.tick:` (`0x2da4b8`) and `SGVisualizerTicker.tick:` (`0x884cf4`) have signature
+- `SGRKaraokeView.startLink`: `0x3e207c`; `0x3e2100` passes self as factory target with the callback
+  selector `frameTick` (loaded at `0x3e20f8`), and the link is stored in `_link`. `frameTick`
+  (`0x3ea3b0`, `v16@0:8`) calls `tick` and then draws the lyrics shader.
+- `SGRWarpLayer.updateLink`: `0x345ed8`; it creates a transient `SGRWarpTicker`, gives it a weak
+  layer, then `0x345f38` passes it as target. The link is its only persistent strong owner.
+- `SGVisualizerView.updateLink`: `0xa0ef70`; `0xa0f190`–`0xa0f1a0` passes its `_ticker` as target.
+- `SGRWarpTicker.tick:` (`0x344878`) and `SGVisualizerTicker.tick:` (`0xa0da48`) have signature
   `v24@0:8@16`. Their owner properties have the `W` (weak) attribute in the binary's metadata.
 - Both transition notification strings exist in the original release.
 
@@ -86,15 +90,15 @@ transition/inactive suspension still win when it is turned off. Background color
 continue updating their static content, with the decorative transitions reduced as described below.
 
 Animated player covers use a separate weak view registry. `SGRPlayerAnimatedView.setPlaying:` at
-`0x4a1b90` has signature `v20@0:8B16` and updates its clips. `_playing` is a one-byte BOOL at offset
-40 in this release. `showClip:ahead:` (`0x4a0fd4`, `v28@0:8@16B24`) reads that flag at `0x4a10e8` before setting the new
-clip's playback, so the add-on clamps it before a new clip is shown. `didMoveToWindow` (`0x4a086c`)
+`0x540510` has signature `v20@0:8B16` and updates its clips. `_playing` is a one-byte BOOL at offset
+40 in this release. `showClip:ahead:` (`0x53f50c`, `v28@0:8@16B24`) reads that flag at `0x53f61c` before setting the new
+clip's playback, so the add-on clamps it before a new clip is shown. `didMoveToWindow` (`0x53e080`)
 also registers views. Requested playback is kept separately and restored when allowed; owner-paused
 covers stay paused and inactive apps cannot restart them. The class/ivar/method signatures are checked before hooking. The verified one-byte playing
 flag is read using its runtime ivar offset, avoiding KVC lookup and NSNumber boxing during policy sweeps. Nothing in the audio playback engine is changed.
 
-The settings ABI evidence is `SGModPage.adopt:` (`0x51b70c`, `v24@0:8@16`), invoked after the
-title is set by `initWithTitle:intro:sections:footer:` (`0x51b428`). `initWithTitle:build:` and
+The settings ABI evidence is `SGModPage.adopt:` (`0x5dd260`, `v24@0:8@16`), invoked after the
+title is set by `initWithTitle:intro:sections:footer:` (`0x5dcf7c`). `initWithTitle:build:` and
 `rebuild` use the same adoption path. The root page is an `SGRootPage`, a subclass that does not
 override `adopt:`; its title is translated, so the class identifies it. Row and section accessor signatures were verified in the same binary.
 No source from the older release is linked into the add-on.
@@ -125,7 +129,7 @@ Light · Manual, Light · Low Power, Light · Heat, or Light · Cooling.
 IPA preparation checks the main executable's encryption commands in every arm64 slice, including
 universal files. Final verification requires the original dylibs and the add-on to be loaded, with
 the add-on after the original core. A copied but unloaded add-on fails verification. Existing
-0.50.0, 0.51.0 and 1.2.0 performance injections are rejected; these checks do not decrypt an IPA.
+0.50.0, 0.51.0, 1.2.0 and 1.3.0 performance injections are rejected; these checks do not decrypt an IPA.
 
 The macOS tests compile the actual implementation against UIKit stand-ins and cover weak view
 ownership, paused-link cleanup, off-main release, inactive/background launches, nested and queued
@@ -144,33 +148,33 @@ status changes, owner pauses, missed foreground conditions, off-main/stale notif
 Real-kit packaging is tested with synthetic executables. Actual Spotify frame pacing,
 memory and battery use still require testing on an iPhone; no measured device speedup is claimed.
 
-## Guarded 1.2.0 lyrics repairs
+## Guarded 1.3.0 lyrics repairs
 
 `SGLyricsRepair.m` repairs two paths verified in the compiled official core. Its installer
-requires arm64 Mach-O UUID `0692B386-32F7-3A7C-B6C4-5B1F5D5F0CCE`, the expected segment layout,
+requires arm64 Mach-O UUID `16688E95-877B-3642-B58F-E15EA4657260`, the expected segment layout,
 instruction fingerprints, original selector references, and compatible public method signatures.
 An unsupported image is left alone. This is independent of Light mode and Plus access.
 
-- The lyrics parser (`0x73cfa0`) picks JSON or protobuf by the first byte, read at `0x73cfec`, and so
+- The lyrics parser (`0x81f12c`) picks JSON or protobuf by the first byte, read at `0x81f178`, and so
   misclassifies whitespace-prefixed JSON as protobuf. Only that single-byte read receives a pointer
   after JSON whitespace when followed by `{`. Full data reads and protobuf input retain their
   original pointer and length.
-- The lock-screen lyrics restore branch publishes its cached metadata at `0x6ff0ec` without
-  updating progress. It now uses the original elapsed-time helper at `0x6ff384`, which accounts
+- The lock-screen lyrics restore branch publishes its cached metadata at `0x7cad98` without
+  updating progress. It now uses the original elapsed-time helper at `0x7cb030`, which accounts
   for the player's clock, seeks and playback rate. The matching cached timestamp is read under
   the original lock. A changed snapshot, invalid clock or unsupported caller passes through;
   all metadata fields except elapsed time are retained. This does not seek the audio player.
 
 The parser's own checks replaced the repair of malformed `lines` and `startTimeMs` values that the
-0.51.0 add-on carried: 1.2.0 tests for arrays, dictionaries, strings and numbers before using them.
+0.51.0 add-on carried: the core tests for arrays, dictionaries, strings and numbers before using them.
 
 The add-on adds unique forwarding selectors and rebinds two aligned pointers in the original
-image's writable `__DATA.__objc_selrefs`: `bytes` at `0xdafa70` and `setNowPlayingInfo:` at `0xdb8b88`.
-The forwarding functions check return addresses `0x73cfec` and `0x6ff0f0` respectively.
+image's writable `__DATA.__objc_selrefs`: `bytes` at `0x11391f8` and `setNowPlayingInfo:` at `0x1143fc8`.
+The forwarding functions check return addresses `0x81f178` and `0x7cad9c` respectively.
 Existing Foundation/MediaPlayer implementations are not replaced. Other callers, including
 Spotify and the core's ordinary lyric updates, retain their original behavior. No executable
 instructions or packaged core sections are changed. Original lock/cache/timestamp globals are
-`0xe36f18`, `0xe36f40`, and `0xe36f60`; the elapsed helper ABI is
+`0x11cbea8`, `0x11cbed0`, and `0x11cbef0`; the elapsed helper ABI is
 `double (id metadata, double reportedAt, double now)` using `CFAbsoluteTimeGetCurrent()`.
 
 The additional macOS tests use an image fixture from the actual kit, with simulated selector
@@ -187,34 +191,34 @@ lock-screen lyrics during playback on a device after installing the optimized bu
 latest running request separately. It never overwrites the owner's preference or starts an
 owner-stopped view when the policy changes. Repeated unchanged policy updates avoid new work.
 
-The actual 1.2.0 `SGVisualizerView.setRunning:` (`0x885cb0`, `v20@0:8B16`) writes `_running`
-only when changed and calls `updateLink` (`0x885da4`, `v16@0:8`). `running` is at `0x88cd48`,
+The actual 1.3.0 `SGVisualizerView.setRunning:` (`0xa0ee7c`, `v20@0:8B16`) writes `_running`
+only when changed and calls `updateLink` (`0xa0ef70`, `v16@0:8`). `running` is at `0xa16228`,
 `B16@0:8`. The add-on clamps that runtime request while Light mode, app inactivity or a player transition applies,
 including creation/window/input updates through `updateLink`. It forwards the original method,
 so the original availability, window, power and heat checks still decide whether work can run.
 The original stop path invalidates the display link and updates its input consumers instead of
-only pausing the add-on's display link. `updateInputs` (`0x88806c`) stops the visualizer's analysis
-consumer when no link is present and sends `setPlaying:NO` to its video input. That clip's setter (`0x86a630`) pauses its own AVPlayer. This affects
+only pausing the add-on's display link. `updateInputs` (`0xa11294`) stops the visualizer's analysis
+consumer when no link is present and sends `setPlaying:NO` to its video input. That clip's setter (`0x9f2b00`) pauses its own AVPlayer. This affects
 decorative visualizer inputs, not Spotify's audio playback or Sing's processing. Static renderer
 content and the owner's latest request are retained; original processing is restored when allowed.
 
 The following original decorative methods receive `animated:NO` in Light mode while retaining
 all other arguments and updates:
 
-- `SGRWarpLayer.setArtwork:animated:` (`0x2da974`, `v28@0:8@16B24`). Its `takePending`
-  (`0x2db210`, `v16@0:8`) also clamps the verified BOOL `_pendingAnimated`, so artwork conversion
+- `SGRWarpLayer.setArtwork:animated:` (`0x344d28`, `v28@0:8@16B24`). Its `takePending`
+  (`0x3455a0`, `v16@0:8`) also clamps the verified BOOL `_pendingAnimated`, so artwork conversion
   queued before activation cannot introduce a late fade. The original static draw path remains.
-- `SGRPlayerAnimatedView.show:animated:` (`0x4a09c4`, `v24@0:8B16B20`),
-  `setColor:duration:` (`0x4a0d88`, `v32@0:8@16d24`, given 0), `dimFrom:animated:`
-  (`0x4a0edc`, `v24@0:8f16B20`) and `setLyricsUp:animated:` (`0x4a1c8c`, `v24@0:8B16B20`).
-- `SGRPlayerVisualizerHost.show:animated:` (`0x493d38`, `v24@0:8B16B20`) and
-  `setLyricsUp:animated:` (`0x4940cc`, `v24@0:8B16B20`).
+- `SGRPlayerAnimatedView.show:animated:` (`0x53eed8`, `v24@0:8B16B20`),
+  `setColor:duration:` (`0x53f2c0`, `v32@0:8@16d24`, given 0), `dimFrom:animated:`
+  (`0x53f414`, `v24@0:8f16B20`) and `setLyricsUp:animated:` (`0x54060c`, `v24@0:8B16B20`).
+- `SGRPlayerVisualizerHost.show:animated:` (`0x530b00`, `v24@0:8B16B20`) and
+  `setLyricsUp:animated:` (`0x530ee8`, `v24@0:8B16B20`).
 
-For a ready animated cover, `fadeIn:generation:` (`0x4a15a4`, `v32@0:8@16Q24`) checks the current
+For a ready animated cover, `fadeIn:generation:` (`0x53fee0`, `v32@0:8@16Q24`) checks the current
 clip and `_generation` (verified unsigned 64-bit ivar) before starting its crossfade. In Light mode,
 the add-on performs those same identity/generation checks, then calls the original `dropLeaving`
-(`0x4a1374`) before forwarding readiness. The core therefore displays the ready new clip without
-crossfading old video layers; its cleanup stops their players and removes their layers. Stale ready
+(`0x53f8ac`) before forwarding readiness. The core therefore displays the ready new clip without
+moving or crossfading old video layers; its cleanup stops their players and removes their layers. Stale ready
 callbacks retain their original no-op behavior, and artwork is kept until its replacement is ready.
 
 Hooks require the verified method and relevant ivar types. Inherited methods are overridden only on
@@ -227,32 +231,40 @@ on a phone, and no numerical device-performance gain is claimed.
 
 ## Indexed lyric timing in normal and Light mode
 
-The actual 1.2.0 `SGRKaraokeView` calls `sungAt:into:focus:openBreak:` (`0x35b2f4`,
+The actual 1.3.0 `SGRKaraokeView` calls `sungAt:into:focus:openBreak:` (`0x3ea320`,
 `Q48@0:8d16^q24^q32^q40`) on display ticks. The original method hands the song's
-spans to a helper (`0x348d7c`) that scans its lines to select up to six active ones. Long lyrics therefore
+spans to a helper (`0x3d458c`) that scans its lines to select up to six active ones. Long lyrics therefore
 repeat work even when only a small number of rows are on screen. Other original methods already
 skip unchanged blur/fill/layout values; these guards are preserved.
 
-`SGLyricsTiming.m` uses `SGLyricsIndex.c` for songs with 32–16384 ordered timing spans. An
-upper-bound search finds the most recent started line; a maximum-end tree finds the first six
-still-active rows without rescanning expired lyrics. Building is O(n) once per timing rebuild;
+`SGLyricsTiming.m` uses `SGLyricsIndex.c` for songs with 32–16384 timing spans in order. An
+upper-bound search finds the most recent line that has come in; a tree of the latest moment each earlier
+line is lit finds the first six still-active rows without rescanning expired lyrics. Building is O(n) once per timing rebuild;
 line selection is O(log n + k log n), k <= 6. Instrumental breaks retain their original ordered
-scan and precedence. Exact end/start boundaries, duplicate starts, overlapping lines, backward
-seeks, the latest-line fallback and the final 500 ms break rule preserve the original results.
+scan and precedence. Exact boundaries, duplicate starts, overlapping lines and backward seeks preserve
+the original results.
 No timing or frame-rate request is changed, and queries perform no allocation after initialization.
 
+A span is `{int64 start, end; double lead, in, out}`. The rule in the 1.3.0 helper is: a line is current
+from `in`, a running maximum that can be earlier than its start; the latest current line stays lit until
+`out`, which is infinite unless the look makes lines leave; an earlier one until its end or `out`, whichever
+is first. A break opens 500 ms before its start (at once when it starts at 0) and lasts until its
+line comes in. The index refuses spans whose `in` runs backward and breaks that name no line.
+
 The hook requires verified method types and these non-fragile ivar encodings: `_lines` (`NSArray`),
-`_spans` (`^{?=qq}`), `_breaks` (`^{?=qqq}`), and `_breakCount` (`Q`). `timeLines` (`0x354edc`,
+`_spans` (`^{?=qqddd}`), `_breaks` (`^{?=qqq}`), and `_breakCount` (`Q`). `timeLines` (`0x3e2b10`,
 `v16@0:8`) frees/rebuilds those buffers; the add-on invalidates its index before that method runs,
-including equal-sized songs whose allocations reuse an address. It also checks pointer/count changes.
+including equal-sized songs whose allocations reuse an address. `timeSpans` (`0x3e2e14`, `v16@0:8`)
+rewrites the spans in place; `timeLines` calls it, and so does `lookChanged` (`0x3de82c`) without
+`timeLines`, so it invalidates the index as well. It also checks pointer/count changes.
 The index belongs to the view, retains no view or source array, and uses at most 256 KiB of auxiliary
 storage. Short/unordered/unusually large data, failed allocation, non-finite time, unsupported ABI
 and off-main queries use the original method. An unsupported/failed index is not rebuilt per frame.
 
-The differential tests execute the **original arm64 method** from the checksum-pinned 1.2.0 kit
+The differential tests execute the **original arm64 method** from the checksum-pinned 1.3.0 kit
 under Unicorn 2.1.4, replacing only its `NSArray.count` message. They compare the compiled C index
 with thousands of original results for randomized overlaps, breaks, boundaries, large integers,
-duplicate starts and backward seeks. Additional macOS runtime tests cover hook installation,
+duplicate starts, early arrivals, leaving lines and backward seeks. Additional macOS runtime tests cover hook installation,
 cache invalidation with buffer reuse, fallback paths and view lifetime. This tests timing selection,
 not iOS rendering, device FPS or Spotify audio. Install the optional emulator locally with
 `python3 -m pip install unicorn==2.1.4` to include these checks in `make test`; CI requires it.
@@ -328,25 +340,25 @@ clip must explicitly discard the saved show request to avoid resurrecting an emp
 Unsupported method signatures skip the new visibility behavior; off-main calls pass through.
 Original generation checks still reject obsolete readiness and visibility completions.
 
-Verified in the pinned 1.2.0 core:
-- Animated `show:animated:` at `0x4a09c4`, `v24@0:8B16B20`, updates `_shown`, calls `setCovers:NO`
-  at `0x4a0a8c`, updates layer opacity and calls `shownChanged`. `shown` is `0x4a1d64`, `B16@0:8`.
+Verified in the pinned 1.3.0 core:
+- Animated `show:animated:` at `0x53eed8`, `v24@0:8B16B20`, updates `_shown`, calls `setCovers:NO`
+  at `0x53efa0`, updates layer opacity and calls `shownChanged`. `shown` is `0x5406e4`, `B16@0:8`.
 - `coversChanged` and `shownChanged` tell the player to uncover and refresh the native artwork.
   Hiding also advances `_lookGeneration`,
   preventing a pending show completion from claiming coverage again.
-- `fadeIn:generation:` at `0x4a15a4` validates clip identity and generation before calling
-  `show:YES animated:YES` at `0x4a176c`, including immediately ready cached clips.
-- `clear:` at `0x4a1a08`, `v20@0:8B16`, invalidates clip generation and removes `_clip`, but only
+- `fadeIn:generation:` at `0x53fee0` validates clip identity and generation before calling
+  `show:YES animated:YES` at `0x5400bc`, including immediately ready cached clips.
+- `clear:` at `0x540388`, `v20@0:8B16`, invalidates clip generation and removes `_clip`, but only
   calls `show:NO` when `_shown` was true.
-- Visualizer host `show:animated:` is at `0x493d38` and calls its coverage callback on hide;
-  `shown` is `0x494198`, `B16@0:8`.
+- Visualizer host `show:animated:` is at `0x530b00` and calls its coverage callback on hide;
+  `shown` is `0x530fb4`, `B16@0:8`.
 
 ## Covers in the artwork card
 
-New in 1.2.0. When `SGRPlayerClip.card` (`0x49efdc`, `B16@0:8`) says a cover is square enough,
-`fadeIn:generation:` hands it to `fadeInCard:generation:` (`0x4a1848`, `v32@0:8@16Q24`) after its
+When `SGRPlayerClip.card` (`0x53c590`, `B16@0:8`) says a cover is square enough,
+`fadeIn:generation:` hands it to `fadeInCard:generation:` (`0x540198`, `v32@0:8@16Q24`) after its
 usual clip and generation checks. That takes the clip's layer into Spotify's artwork card
-(`takeIntoCard`, `0x49f044`), crossfades it there under the animation key `sgr.card`, hides the cover view
+(`takeIntoCard`, `0x53c604`), crossfades it there under the animation key `sgr.card`, hides the cover view
 and drops the old clips when the fade ends. Pausing it alone would leave a stopped video frame over
 the artwork, which hiding the cover view no longer uncovers.
 
@@ -361,8 +373,8 @@ current. Layers of earlier songs stay hidden. The hooks need `clips`, `clip`, `s
 
 ## The tab bar shader
 
-1.2.0 draws the shader around the tab bar and mini player with `SGVisualizerView` and its ticker as well;
-such a view has a nonempty `barSurfaces` (`0x88cec0`, `@16@0:8`). It is on screen exactly while lists
+The core draws the shader around the tab bar and mini player with `SGVisualizerView` and its ticker as well;
+such a view has a nonempty `barSurfaces` (`0xa163a0`, `@16@0:8`). It is on screen exactly while lists
 scroll and the player opens, so the scrolling and transition suspension leaves it running. It still
 stops in Light mode and while the app is inactive. The check runs only while such a suspension is on.
 
@@ -375,15 +387,22 @@ requires verification on the phone after rebuilding the optimized IPA.
 
 Song artwork updates now use the original nonanimated warp-background path in both modes,
 including delayed `takePending` conversions. A current, generation-validated animated cover
-readiness callback drops leaving video layers before forwarding `fadeIn:generation:` in both
-modes. Only its synchronous `show:animated:` receives `animated:NO`; unrelated presentation
+readiness callback drops leaving video layers before forwarding `fadeIn:generation:` in Light mode, and
+in normal mode when Chroma's **Better animations** is off. Only its synchronous `show:animated:` receives `animated:NO`; unrelated presentation
 animations and steady-state animated covers remain enabled in normal mode. The previous
 handoff marker is restored after forwarding, including nested callbacks. Stale callbacks do not
 remove layers. This removes overlapping background/video fades during song initialization;
 it does not pause lyrics, change progress clocks, cap FPS, or enable Light mode implicitly.
 These paths use the same pinned-binary ABI evidence documented above.
 
-The actual `SGOnboardingController.finish` (`0x14ed94`, `v16@0:8`) saves setup and may restart
+With **Better animations** on (`spotifyglass.redesign.player.songChange`, on when nothing is saved),
+`fadeIn:generation:` moves the leaving cover and the new one with `dissolveTo:` (`0x53fadc`, `B24@0:8@16`,
+called at `0x540064` while `_leaving` holds clips) and `show:animated:` presents them with `changeShow:`
+(`0x53e794`). Dropping the old layers first would leave nothing to move from, so normal mode then forwards the
+callback untouched. The core reads the setting once at launch, and so does the add-on. Light mode keeps
+the short handoff either way, because it shows the still artwork.
+
+The actual `SGOnboardingController.finish` (`0x171ae0`, `v16@0:8`) saves setup and may restart
 the app. A guarded subclass hook now offers **Use Light mode** and **Keep normal mode** before
 that original method runs. The public UIKit alert dismisses before continuing setup exactly once.
 An existing explicit manual preference is respected, and either choice records
@@ -414,24 +433,25 @@ text is stored and nothing is keyed to a particular track. A `$` beside a letter
 so "A$AP", "L$D" and "PE$O" match while "$100" does not. "drip" moved from water to drip. These
 words match in every song, not only his: "lean" or "drank" in another artist's lyric is tinted too.
 
-The original 1.2.0 core already draws each word in its own view. Verified in the pinned binary:
+The original 1.3.0 core already draws each word in its own view. Verified in the pinned binary:
 
-- `SGRKaraokeSweep.showTime:` (`0x34b560`) sends every word of a shown line `fillTo:`, `floatAt:`,
+- `SGRKaraokeSweep.showTime:out:` (`0x3d771c`, `v32@0:8d16d24`) sends every word of a shown line `fillTo:`, `floatAt:`,
   `glowAt:` and `waveAt:` on each lyrics tick; `glowAt:` receives the song clock in milliseconds
-  (`0x34b6bc`). The only other caller is a block of `SGRKaraokeLineView.setActive:` (`0x34e6ec`).
-- `SGRKaraokeWordView.glowAt:` is `0x34a554`, `v24@0:8d16`; `settle` is `0x34aa90`, `v16@0:8`, and is
-  sent when a line is activated (`0x34e084`) and from its deactivation block (`0x34e4b0`).
+  (`0x3d789c`). The only other caller is a block of `SGRKaraokeLineView.setActive:animated:` (`0x3dae54`).
+- `SGRKaraokeWordView.glowAt:` is `0x3d5f2c`, `v24@0:8d16`; `settle` is `0x3d64c4`, `v16@0:8`, and is
+  sent when a line is activated (`0x3da764`) and when it ends without animation (`0x3da914`). A line that
+  ends with animation sends `sink` (`0x3d65d8`, `v16@0:8`) instead (`0x3da90c`): a spring back to rest.
 - Ivars: `_word` (`@"SGKaraokeWord"`), `_lit` (`@"UIView"`), `_glow` (`d`). `glowAt:` caches the
   strength it applied in `_glow` and writes `_lit.layer.shadowOpacity` only when it changes
-  (`0x34a630`–`0x34a67c`); it returns early for `_whole` words.
-- `initWithWord:font:color:rightToLeft:swept:` (`0x3491bc`) makes `_lit` either one `UILabel`
+  (`0x3d603c`–`0x3d6054`); it returns early for `_whole` words.
+- `initWithWord:font:color:rightToLeft:swept:` (`0x3d49dc`) makes `_lit` either one `UILabel`
   or a `UIView` holding labels, sets its color and shadow from the lyrics style and uses the
   `_fill` gradient as its mask, extended by the shadow reach. Themed text is therefore revealed
   by the original sweep, and the glow radius is left unchanged because the mask would clip it.
-- `SGKaraokeWord`: `text` (`0x73bc74`, `@16@0:8`), `start` (`0x73bc84`) and `end` (`0x73bc94`),
+- `SGKaraokeWord`: `text` (`0x81de00`, `@16@0:8`), `start` (`0x81de10`) and `end` (`0x81de20`),
   both `q16@0:8`.
 
-`SGLyricEffects.m` wraps `glowAt:` and `settle` on that class only, after checking those method
+`SGLyricEffects.m` wraps `glowAt:`, `settle` and `sink` on that class only, after checking those method
 and ivar encodings; an unsupported image is left alone. The original method always runs first.
 A word is classified once and unthemed words share one state, so their cost is one associated-
 object lookup per tick. For a themed word the wrapper derives everything from the tick's time:
@@ -443,7 +463,7 @@ The glow keeps the core's shape (150 ms rise, 450 ms fall) and never goes below 
 cached strength; it is rewritten only after the core writes or when the envelope moves, and
 handed back at the cached strength on restore. A paused clock repeats no drawing work. Particles
 are started once per pass and stop by themselves after twice the remaining word time (0.8–8 s),
-so a paused or stopped lyrics clock cannot leave an emitter running. `settle` also stops them.
+so a paused or stopped lyrics clock cannot leave an emitter running. `settle` and `sink` also stop them.
 Words with no usable span (`end <= start`) are treated as 1.5 s long.
 
 `SGLyricEffectPaint.m` is the only UIKit part and uses public API: a pattern-image `textColor`

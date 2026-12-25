@@ -29,8 +29,8 @@ body:
     id: spotify-version
     attributes:
       label: Spotify version
-      description: Chroma Settings → Mod → Spotify. The mod is built for 9.2.4; other versions may break.
-      placeholder: "9.2.4"
+      description: Chroma Settings → Mod → Spotify. The mod is built for 9.2.8; other versions may break.
+      placeholder: "9.2.8"
     validations:
       required: true
   - type: input
